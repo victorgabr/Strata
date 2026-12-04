@@ -18,7 +18,12 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
   # The selected runtime is PUBLIC because graph.cpp is a HOST translation unit that calls cudaGraphLaunch and
   # cudaEventQuery: the .cu sources get cudart through the CUDA language rules, a .cpp does not, and the
   # linker error ("unresolved external symbol cudaGraphInstantiate") names the function rather than the cause.
-  target_link_libraries(strata_core PUBLIC strata_plan strata_warnings ${_strata_gpu_runtime_target} ${CMAKE_DL_LIBS})
+  # strata_kernels_cpu is PUBLIC because pinned.cu.o (a strata_core object) calls
+  # strata::kernels::cpu::expert_layout() for the STRATA_NUMA_ARENA=1 slice placement.  15a3374a6 added the archive to the
+  # four test programs that pull pinned.cu.o, but strata-device pulls it too (its arena path reaches place_arena_numa_slices):
+  # a CUDA build at STRATA_GEOMETRY=q4_lite links it and fails ("undefined reference to strata::kernels::cpu::expert_layout()"),
+  # and no CI preset builds it (cuda-compile builds `strata` only).  The archive holds no strata::core symbols: one-way, no cycle.
+  target_link_libraries(strata_core PUBLIC strata_plan strata_warnings strata_kernels_cpu ${_strata_gpu_runtime_target} ${CMAKE_DL_LIBS})
 
   add_executable(strata-device src/core/device_main.cpp)
   target_link_libraries(strata-device PRIVATE strata_core)

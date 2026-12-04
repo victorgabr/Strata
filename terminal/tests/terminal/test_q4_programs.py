@@ -317,5 +317,55 @@ class OnlyStrataInThePackage(Installed):
         self.assertFalse(qwen4_kind.is_qwen4({"exe": "component:strata-hy4"}))
 
 
+class TestBuildQ4LiteWithBuildFlag(unittest.TestCase):
+    """#6588 on q4_lite: --build compiles the `strata` the Unsloth GGUF builds run on, but a .strata tier names the standalone
+    host (install_qwen4 sets SHAPE_ENGINE["program"]) that the main engine build does not compile: that pick keeps fetching
+    the component, so the GGUF strata is never pinned into a .strata run config (the engine would die on the host's flags)."""
+
+    def tearDown(self):
+        setup.SHAPE_ENGINE.clear()
+
+    def test_the_gguf_build_compiles_locally(self):
+        import json
+        from types import SimpleNamespace
+        setup.SHAPE_ENGINE.clear()
+        setup.SHAPE_ENGINE["shape"] = F.SHAPE                                   # no "program": a GGUF build (install_qwen4_gguf never sets it)
+        with tempfile.TemporaryDirectory() as td:
+            eng_dir = Path(td) / "engine-q4_lite"
+            eng_dir.mkdir()
+            exe = shape_engine.exe_name(F.SHAPE)                                # "strata": the GGUF build's program
+            (eng_dir / exe).write_bytes(b"ELF")
+            (eng_dir / "BUILD.json").write_text(json.dumps({"version": "local", "backend": "cuda", "source": "local", "shape": F.SHAPE}), encoding="utf-8")
+            a = SimpleNamespace(build=True, yes=True)
+            with mock.patch.object(setup, "CONTROL", False), \
+                 mock.patch.object(setup, "build_shape_engine", return_value=eng_dir) as bmock, \
+                 mock.patch.object(setup, "shape_engine_fetch") as fmock, \
+                 mock.patch.object(setup, "cuda_lib_dirs", return_value=[]):
+                _l, eng, meta, _libs, _g, _v = setup.shape_engine_step(a, {"index": 0}, "none", hip=False)
+            self.assertTrue(bmock.called)
+            self.assertFalse(fmock.called)                                      # --build: no component fetch for the GGUF strata
+            self.assertEqual(eng, eng_dir)
+            self.assertEqual(meta["source"], "local")
+            self.assertEqual(setup.engine_exe(eng), str(eng_dir / exe))
+
+    def test_a_strata_tier_fetches_the_component_instead(self):
+        import contextlib
+        import io
+        from types import SimpleNamespace
+        setup.SHAPE_ENGINE.clear()
+        setup.SHAPE_ENGINE["shape"] = F.SHAPE
+        setup.SHAPE_ENGINE["program"] = F.STRATA_PROGRAM                        # what install_qwen4 sets before step 4 for a .strata tier
+        a = SimpleNamespace(build=True, yes=True)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), \
+             mock.patch.object(setup, "CONTROL", False), \
+             mock.patch.object(setup, "build_shape_engine") as bmock, \
+             mock.patch.object(setup, "shape_engine_fetch", return_value=None) as fmock:
+            _l, eng, meta, _libs, _g, _v = setup.shape_engine_step(a, {"index": 0}, "none", hip=False)
+        self.assertFalse(bmock.called)                                          # the compiled strata must NOT take a .strata tier's run config
+        self.assertTrue(fmock.called)                                           # the component (it carries strata-q4-lite) is fetched
+        self.assertIn(F.STRATA_PROGRAM, buf.getvalue())                         # and the install says why
+
+
 if __name__ == "__main__":
     unittest.main()
