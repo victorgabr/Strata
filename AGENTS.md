@@ -84,11 +84,12 @@ Source setup does not make an unsupported model or backend compatible. Strata's 
 
 ## Contributing a change or report
 
-**Never open an issue or a pull request from this checkout, and never offer upstream a fix.** This is
-a private fork that only builds and runs Strata here. Do not prepare a PR branch, do not push a branch
-for review, and do not spend work on what upstream would accept: a fix this fork needs stays in this
-fork's own commits. The sync runs one way only, upstream to fork (`git sync`, see [LOCAL.md](LOCAL.md)).
-CONTRIBUTING.md still says how a change here is written, checked and measured.
+**Never open an issue or a pull request from this checkout, and never offer upstream a fix.** This fork
+follows upstream: it takes upstream's releases, versioning and defaults, and the sync runs one way
+only, upstream to fork (`git sync`, see [LOCAL.md](LOCAL.md)). Do not prepare a PR branch, do not push
+a branch for review, and do not spend work on what upstream would accept: a change this fork needs
+stays in this fork's own commits. CONTRIBUTING.md still says how a change here is written, checked and
+measured.
 
 The rules are in **[CONTRIBUTING.md](.github/CONTRIBUTING.md)**. Read it before you open an issue or a pull request, and
 follow it whether a person or an agent writes the text. The short version:
