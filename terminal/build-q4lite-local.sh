@@ -7,10 +7,18 @@
 # touches. Nothing outside the checkout and Strata's data folder is written.
 #
 #   sh terminal/build-q4lite-local.sh                # build terminal/engine-q4_lite, install, pin
+#   sh terminal/build-q4lite-local.sh --all          # EVERY engine of this checkout: the q4_lite shape
+#                                                      engine and the main one (terminal/engine-main)
 #   sh terminal/build-q4lite-local.sh --no-build     # install + pin the build that is already there
 #   sh terminal/build-q4lite-local.sh --status       # what setup and `strata launch` will use, and the pin
 #   VERSION=0.1.99 sh terminal/build-q4lite-local.sh --no-build   # stay ahead of the release feed
 #   CUDA_ARCHS=75 JOBS=4 sh terminal/build-q4lite-local.sh       # the arch must name this PC's card
+#
+# --all also builds the default-geometry engine and installs it as a local, unsigned engine package
+# (strata_control/local_engine.py add_build, the same path as `strata components add-build`), pinned as
+# the "qwen" family engine. That is the engine every model that is not Qwen4-35B-A3B runs on; without it
+# that one still comes from the release feed. --all costs a second CUDA compile; Ninja is incremental, so
+# an unchanged checkout rebuilds in seconds.
 #
 # Why this needs no change to setup.py:
 #   * A shape's engine is read from
@@ -44,6 +52,7 @@ set -eu
 HERE=$(cd -- "$(dirname -- "$0")/.." && pwd)
 REPO=${STRATA_REPO:-$HERE}
 BUILD_DIR=${BUILD_DIR:-$REPO/terminal/engine-q4_lite}
+MAIN_DIR=${MAIN_DIR:-$REPO/terminal/engine-main}
 CUDA_ARCHS=${CUDA_ARCHS:-75}
 JOBS=${JOBS:-4}
 NVCC=${NVCC:-}
@@ -51,16 +60,19 @@ VERSION=${VERSION:-}
 BUILD=1
 CHOOSE=1
 STATUS=0
+MAIN=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-build) BUILD=0; shift ;;
         --no-choose) CHOOSE=0; shift ;;
         --status) STATUS=1; BUILD=0; CHOOSE=0; shift ;;
+        --all) MAIN=1; shift ;;
         --arch) CUDA_ARCHS=$2; shift 2 ;;
         --build-dir) BUILD_DIR=$2; shift 2 ;;
+        --main-dir) MAIN_DIR=$2; shift 2 ;;
         --repo) REPO=$2; shift 2 ;;
-        *) echo "usage: $0 [--no-build] [--no-choose] [--status] [--arch 75[,89]] [--build-dir DIR] [--repo DIR]" >&2; exit 2 ;;
+        *) echo "usage: $0 [--all] [--no-build] [--no-choose] [--status] [--arch 75[,89]] [--build-dir DIR] [--main-dir DIR] [--repo DIR]" >&2; exit 2 ;;
     esac
 done
 [ -f "$REPO/terminal/setup.py" ] || { echo "$REPO is not a Strata checkout (no terminal/setup.py)" >&2; exit 2; }
@@ -85,6 +97,19 @@ try:
 except ec.EngineMissing as exc:
     print(f"nothing usable: {exc}")
     print("fix: sh terminal/build-q4lite-local.sh --no-build   (installs the build and pins it)")
+
+root = ec.components_dir()
+print()
+print("the engine of every other model (the default geometry), packages in", ec.engine_dir(root))
+for item in sorted(ec.scan(root)[0], key=lambda i: i.version)[-3:]:
+    print(f"  {item.root.name}  version {item.version}  {item.backend}  local={item.local}")
+print("pinned:", ec.pinned_folder(root) or "(none): the newest installed package, and a download if the feed is newer")
+try:
+    main = ec.resolve(root)
+    print(f"in use: {main.version}  {main.exe}")
+except ec.EngineMissing as exc:
+    print(f"nothing usable: {exc}")
+print("no download means: newest installed >= the feed, and a local package only while pinned")
 PY
 fi
 
@@ -103,6 +128,22 @@ if [ "$BUILD" = 1 ]; then
         $CMAKE_CUDA_COMPILER
     echo "== building strata ($JOBS jobs)"
     cmake --build "$BUILD_DIR" --target strata -j "$JOBS"
+
+    if [ "$MAIN" = 1 ]; then
+        # The default geometry: the engine every model that is not Qwen4-35B-A3B runs on. The same
+        # compile, no -DSTRATA_GEOMETRY, so the shape's own build above is untouched.
+        echo "== configuring $MAIN_DIR (the default geometry, CUDA sm_$(echo "$CUDA_ARCHS" | tr ',' ' '))"
+        # shellcheck disable=SC2086
+        cmake -S "$REPO/engine" -B "$MAIN_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSTRATA_ENABLE_CUDA=ON -DSTRATA_ENABLE_HIP=OFF \
+            -DSTRATA_BUILD_TESTS=OFF \
+            -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCHS" \
+            -DCMAKE_CUDA_FLAGS="-Xcompiler -march=x86-64-v2" \
+            $CMAKE_CUDA_COMPILER
+        echo "== building strata for the other models ($JOBS jobs)"
+        cmake --build "$MAIN_DIR" --target strata -j "$JOBS"
+    fi
 fi
 
 cd "$REPO/terminal"
@@ -199,3 +240,64 @@ chosen = se.find(SHAPE)
 print(f"engine for {se.shown(SHAPE)} {chosen.version}: {chosen.exe}")
 print(f"package: {final}")
 PY
+
+if [ "$MAIN" = 1 ]; then
+    echo
+    echo "== the engine of every other model: install and pin $MAIN_DIR"
+    cd "$REPO/terminal"
+    CHOOSE="$CHOOSE" "$PY" - "$MAIN_DIR" <<'PY'
+"""Install the default-geometry build as a local engine package and pin it, so setup step 4 and
+`strata launch` call the engine current and download nothing. Upstream's own route for a build made on
+this computer: strata_control/local_engine.py add_build + the "qwen" family switch of engine_library."""
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from strata_control import engine_component as ec, engine_library as lib, local_engine as le, updater
+
+folder = Path(sys.argv[1]).resolve()
+exe = folder / "strata"
+if not exe.is_file():
+    sys.exit(f"{exe} is not built: run this with --all and without --no-build")
+
+reported = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120).stdout
+found = re.search(r"\d+\.\d+\.\d+[0-9A-Za-z.+-]*", reported or "")
+if not found:
+    sys.exit(f"{exe} --version did not name a version: {reported.strip()!r}")
+version = found.group(0).rstrip(".")
+
+root = ec.components_dir()
+# add_build refuses a version that is already added, which is the normal case here: the same release
+# rebuilt after a sync. Drop the LOCAL package of that version (a downloaded package is never touched)
+# and add the new build in its place.
+for item in ec.scan(root)[0]:
+    if item.local and item.version == version:
+        shutil.rmtree(item.root)
+        print(f"replaced the local engine package {item.root.name}")
+added = le.add_build(root, folder, backend="cuda", detected=None)
+print(f"added {added['folder']}: {added['bytes'] // (1024 * 1024)} MB in {added['files']} files")
+
+if os.environ.get("CHOOSE") == "1":
+    hardware = updater.detect_hardware()
+    ctx = updater.Context(components=root, source="none", trusted={}, hardware=hardware,
+                          emit=lambda event: None, serving=updater.serving_now)
+    try:
+        out = lib.use_engine(ctx, lib.QWEN, added["folder"])
+        print(f"pinned as the engine in use: {out['status']} ({out['folder']})")
+    except lib.SwitchBusy:
+        # Not switched while a model is serving (updater.Busy, exit 7). Fine when the pin already names
+        # this package; a pin to another one is a real failure, so let that raise.
+        if ec.pinned_folder(root) != added["folder"]:
+            raise
+        print(f"the pin already names this package: {added['folder']} (a model is serving, so nothing was switched)")
+
+try:
+    main = ec.resolve(root)
+    print(f"engine for the other models {main.version}: {main.exe}")
+except ec.EngineMissing as exc:
+    sys.exit(f"the package was added but is not usable: {exc}")
+PY
+fi

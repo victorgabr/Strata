@@ -15,20 +15,26 @@ downloaded. Nothing here writes outside the checkout and Strata's own data folde
     git sync
 
 The alias fetches upstream, merges `upstream/main`, and pushes to the fork. When the merge changed
-anything under `engine/`, it also rebuilds and re-installs the Qwen4 engine (see below).
+anything under `engine/`, it also rebuilds and re-installs EVERY engine of this checkout from source
+(`--all`: the Qwen4 shape engine and the one the other models use; see below).
 
 Aliases live in `.git/config`, which is this checkout's settings, not a file in the repository. They
 exist only inside this checkout (git ignores them in another clone), and a fresh clone starts without
 them. Set them again there, or use the plain commands under this heading:
 
-    git config alias.sync '!f() { before=$(git rev-parse HEAD); git fetch upstream --prune && git merge upstream/main && git push origin; after=$(git rev-parse HEAD); if [ "$before" != "$after" ] && git diff --name-only "$before" "$after" | grep -q "^engine/"; then echo "engine/ changed: rebuilding the q4_lite engine from source"; sh terminal/build-q4lite-local.sh; else echo "engine/ unchanged: the installed q4_lite engine is still the one built from this checkout"; fi; }; f'
+    git config alias.sync '!f() { before=$(git rev-parse HEAD); git fetch upstream --prune && git merge upstream/main && git push origin; after=$(git rev-parse HEAD); if [ "$before" != "$after" ] && git diff --name-only "$before" "$after" | grep -q "^engine/"; then echo "engine/ changed: rebuilding every engine from source"; sh terminal/build-q4lite-local.sh --all; else echo "engine/ unchanged: the installed engines are still the ones built from this checkout"; fi; }; f'
+    git config alias.buildall '!sh terminal/build-q4lite-local.sh --all'
     git config alias.q4  '!sh terminal/build-q4lite-local.sh'
     git config alias.q4check '!sh terminal/build-q4lite-local.sh --status'
 
 The same thing without aliases, from anywhere inside the checkout:
 
     git fetch upstream --prune && git merge upstream/main && git push origin
-    sh terminal/build-q4lite-local.sh            # only when the merge touched engine/
+    sh terminal/build-q4lite-local.sh --all      # only when the merge touched engine/
+
+`git buildall` (or the plain line above) builds whether or not anything changed: the answer to "build
+everything every time I take the latest changes". Ninja is incremental, so an unchanged checkout
+finishes in seconds instead of a second compile.
 
 Tags ride along with every push, and a fetch takes every upstream tag:
 
@@ -53,9 +59,11 @@ Setup would download the engine for this model (718 MB, `strata-q4-lite`). This 
 finds its own checkout, so it works from any folder inside it.
 
     sh terminal/build-q4lite-local.sh              # build, install, choose
+    sh terminal/build-q4lite-local.sh --all        # also the engine of every other model
     sh terminal/build-q4lite-local.sh --no-build   # install and choose the build that is already there
     sh terminal/build-q4lite-local.sh --status     # what setup and `strata launch` will use
     git q4                                         # the same as the first line (alias, see above)
+    git buildall                                   # the same as --all
     git q4check                                    # the same as --status
 
 It compiles `terminal/engine-q4_lite` with `-DSTRATA_GEOMETRY=q4_lite`, writes an engine package at
@@ -84,6 +92,17 @@ Two things the checkout must keep for the build to work:
    is opened, the rule is at the top of `AGENTS.md`.
 2. `CMAKE_CUDA_ARCHITECTURES` must name this PC's card (`sm_75`, TITAN RTX). Otherwise the installed
    package is refused as built for other cards.
+
+## The engine of every other model: `--all`
+
+`--all` adds a second build folder, `terminal/engine-main`, compiled at the default geometry: the engine
+Qwen3.8-Flash-Next and every other model runs on. Same idea, upstream's own code:
+`strata_control/local_engine.py` `add_build` copies the build into
+`~/.local/share/strata/components/engine/<version>-linux-x86_64-cuda-local/` as a local, unsigned package
+(`strata components add-build` is the same call), and `engine_library.use_engine` pins it as the "qwen"
+family engine. `git q4check` lists both engines, the pin of each, and what is in use. A rebuild of the
+same version replaces the local package (a downloaded package is never deleted). This model does not need
+it — it is there so that one command after a sync leaves no engine downloaded at all.
 
 ## Why setup can still ask for the 718 MB
 

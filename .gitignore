@@ -68,6 +68,9 @@ build-vision-cuda12.bat
 /engine-feed/
 /terminal/engine-cuda12/
 /engine-cuda12/
+# the fork's own engine builds (terminal/build-q4lite-local.sh, see LOCAL.md)
+/terminal/engine-q4_lite/
+/terminal/engine-main/
 /terminal/build-release*/
 /build-release*/
 /terminal/dist/
