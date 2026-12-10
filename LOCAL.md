@@ -30,14 +30,21 @@ The same thing without aliases, from anywhere inside the checkout:
     git fetch upstream --prune && git merge upstream/main && git push origin
     sh terminal/build-q4lite-local.sh            # only when the merge touched engine/
 
-The release tags ride along with every push, and a fetch takes every upstream tag:
+Tags ride along with every push, and a fetch takes every upstream tag:
 
-    git config --add remote.origin.push '+refs/tags/*:refs/tags/*'
+    git config remote.origin.tagOpt --tags
     git config remote.upstream.tagOpt --tags
+
+Not `git config --add remote.origin.push ...`: a push refspec on the remote replaces the branch push,
+so `git push origin` carries tags only and never updates `main` — it answers "Everything up-to-date"
+while the fork falls behind, which is what happened here on 2026-12-09. `tagOpt --tags` on the remote
+adds the tags to the normal branch push instead.
 
 93 tags were mirrored on 2026-12-08 and the tag sets are identical to upstream. GitHub's "Sync fork"
 button copies no tags; the push above is what keeps them on the fork. If upstream retires a tag:
-`git push --prune origin`.
+`git push --prune origin`. After any sync, prove the fork really got the commits:
+
+    git rev-list --count origin/main..HEAD      # 0
 
 ## The Qwen4-35B-A3B engine: built here, never downloaded
 
