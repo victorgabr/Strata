@@ -1,8 +1,9 @@
 # LOCAL.md - notes for this fork only
 
-Local to this checkout. Git ignores this file (`.git/info/exclude`), so an upstream merge never
-touches it and it is never pushed. It says how this fork stays in step with upstream, and how the
-Qwen4-35B-A3B engine is built here instead of downloaded.
+A tracked file of the fork: upstream has nothing at this path, so a sync never touches it. It says how
+this fork stays in step with upstream, and how the Qwen4-35B-A3B engine is built here instead of
+downloaded. Nothing here writes outside the checkout and Strata's own data folder
+(`~/.local/share/strata/`): no `~/.local/bin`, no scripts hidden in the home folder.
 
 ## The remotes
 
@@ -14,10 +15,20 @@ Qwen4-35B-A3B engine is built here instead of downloaded.
     git sync
 
 The alias fetches upstream, merges `upstream/main`, and pushes to the fork. When the merge changed
-anything under `engine/`, it also rebuilds and re-installs the Qwen4 engine (see below). Alias text,
-for a new clone:
+anything under `engine/`, it also rebuilds and re-installs the Qwen4 engine (see below).
 
-    !f() { before=$(git rev-parse HEAD); git fetch upstream --prune && git merge upstream/main && git push origin; after=$(git rev-parse HEAD); if [ "$before" != "$after" ] && git diff --name-only "$before" "$after" | grep -q "^engine/"; then echo "engine/ changed: rebuilding the q4_lite engine from source"; strata-q4lite-local.sh; else echo "engine/ unchanged: the installed q4_lite engine is still the one built from this checkout"; fi; }; f
+Aliases live in `.git/config`, which is this checkout's settings, not a file in the repository. They
+exist only inside this checkout (git ignores them in another clone), and a fresh clone starts without
+them. Set them again there, or use the plain commands under this heading:
+
+    git config alias.sync '!f() { before=$(git rev-parse HEAD); git fetch upstream --prune && git merge upstream/main && git push origin; after=$(git rev-parse HEAD); if [ "$before" != "$after" ] && git diff --name-only "$before" "$after" | grep -q "^engine/"; then echo "engine/ changed: rebuilding the q4_lite engine from source"; sh terminal/build-q4lite-local.sh; else echo "engine/ unchanged: the installed q4_lite engine is still the one built from this checkout"; fi; }; f'
+    git config alias.q4  '!sh terminal/build-q4lite-local.sh'
+    git config alias.q4check '!sh terminal/build-q4lite-local.sh --status'
+
+The same thing without aliases, from anywhere inside the checkout:
+
+    git fetch upstream --prune && git merge upstream/main && git push origin
+    sh terminal/build-q4lite-local.sh            # only when the merge touched engine/
 
 The release tags ride along with every push, and a fetch takes every upstream tag:
 
@@ -31,14 +42,14 @@ button copies no tags; the push above is what keeps them on the fork. If upstrea
 ## The Qwen4-35B-A3B engine: built here, never downloaded
 
 Setup would download the engine for this model (718 MB, `strata-q4-lite`). This PC builds it from
-`engine/` instead. The tool is `~/.local/bin/strata-q4lite-local.sh`, kept outside the checkout so a
-new clone or a `git clean` cannot lose it.
+`engine/` instead. The tool is `terminal/build-q4lite-local.sh`, a tracked file of the fork, and it
+finds its own checkout, so it works from any folder inside it.
 
-    strata-q4lite-local.sh              # build, install, choose
-    strata-q4lite-local.sh --no-build   # install and choose the build that is already there
-    strata-q4lite-local.sh --status     # what setup and `strata launch` will use
-    git q4                              # the same as the first line
-    git q4check                         # the same as --status
+    sh terminal/build-q4lite-local.sh              # build, install, choose
+    sh terminal/build-q4lite-local.sh --no-build   # install and choose the build that is already there
+    sh terminal/build-q4lite-local.sh --status     # what setup and `strata launch` will use
+    git q4                                         # the same as the first line (alias, see above)
+    git q4check                                    # the same as --status
 
 It compiles `terminal/engine-q4_lite` with `-DSTRATA_GEOMETRY=q4_lite`, writes an engine package at
 `~/.local/share/strata/components/shapes/q4_lite/engine/<version>-linux-x86_64-cuda-local/`, and
@@ -85,12 +96,34 @@ So a 718 MB request means one of:
 
 Two ways to build it here, either is enough:
 
-    git q4                                  # the script outside the checkout; needs no setup.py change
-    sh setup.sh --build                     # the fork's setup.py hunk, step 4 builds it during setup
+    sh terminal/build-q4lite-local.sh      # the script; needs no change to setup.py
+    sh setup.sh --build ...                # setup's own step 4 (the fork's setup.py hunk)
 
-`--build` covers the Unsloth GGUF tiers only. A `.strata` tier runs on the separate `strata-q4-lite`
-program, which the main CMake does not build, so that tier keeps fetching the component and says why.
-`--build` also compiles the Strata engine itself instead of fetching it.
+Set up in one line, with nothing fetched but the model weights:
+
+    sh setup.sh --build --yes --family qwen4-35b-a3b --model UD-IQ4_XS \
+        --data-dir /home/vl8fn/gitRepos/Strata-data --vision off
+
+`--build` compiles the Strata engine and, for this shape, the q4_lite `strata` from `engine/`
+(`build_shape_engine` and `shape_engine_step` in `terminal/setup.py`: with `--build`, step 4 returns
+the build and never reaches `shape_engine_fetch`). `--data-dir` names the folder that already holds the
+weights, so the model is not fetched either; without `--vision off` setup also asks for the 0.9 GB
+picture reader (`mmproj…gguf`) — model data, not an engine.
+
+`--build` covers the Unsloth GGUF tiers (`UD-*`, `q2_0` .. `q8_0`) only. A `.strata` tier (`Compact`,
+`Balanced`, `Ultra`) runs on a second host program, `strata-q4-lite`, and the main `engine/CMakeLists.txt`
+never builds it, so that tier keeps fetching the component and setup says why. That program has its own
+CMake project (`engine/src/q4lite/CMakeLists.txt`), so it can be built here too:
+
+    cmake -S engine/src/q4lite -B terminal/engine-q4lite -DQ4LITE_CUDA_ARCH=75 -G Ninja
+    cmake --build terminal/engine-q4lite -j
+
+Nothing installs it as the shape's component today, and that is the one download this fork has not
+closed: the script's package holds `strata` only, and setup's `--build` branch skips the `.strata`
+tiers on purpose. To close it, put that program in the package beside `strata` — `shape_engine.EXTRA_PROGRAMS`
+names it, `shape_engine.check_program` runs `<program> --version` and expects it to answer with its own
+name — and drop the skip in `shape_engine_step`. Not built or run as of 2026-12-09 (this PC sets up the
+GGUF tier), so the recipe above is read from the CMake file, not measured.
 
 See what a run would pick, without downloading anything:
 
@@ -118,7 +151,7 @@ No engine in that line: the download is gone. `sh terminal/bin/strata components
 If upstream moves the engine version and you have not merged or rebuilt yet, the feed looks newer and
 setup would fetch it. Rebuild first (`git q4`), or stay ahead of the feed:
 
-    VERSION=0.1.99 strata-q4lite-local.sh --no-build
+    VERSION=0.1.99 sh terminal/build-q4lite-local.sh --no-build
 
 ## The run config
 
@@ -130,7 +163,7 @@ from the same build.
 ## When something is wrong
 
 - `git q4check` prints why nothing usable is found (the same reasons `resolve()` gives).
-- The choice is lost, or the package was pruned: `strata-q4lite-local.sh --no-build` installs and
+- The choice is lost, or the package was pruned: `sh terminal/build-q4lite-local.sh --no-build` installs and
   chooses it again. `shape_engine._prune` keeps the two newest packages of a shape, so remove fetched
   ones: `sh terminal/bin/strata components remove <version> --family shape:q4_lite`.
 - The .strata tiers need a second program, `strata-q4-lite` (`shape_engine.EXTRA_PROGRAMS`). The main
@@ -142,12 +175,13 @@ from the same build.
     AGENTS.md                                      the rule below              keep: this fork's rule
     LOCAL.md                                       these notes                 keep: this fork's notes
     engine/cmake/strata_gpu_engine.cmake           the link fix above          keep: needed to build
+    terminal/build-q4lite-local.sh                 build, install, pin         keep: how the engine is built here
     terminal/setup.py                              `--build` for q4_lite       optional now
     terminal/tests/terminal/test_q4_programs.py    the two tests of that       optional now
 
 Nothing goes back to upstream (see the rule below), so a sync only has to keep these. The last two are
-covered by `strata-q4lite-local.sh`; dropping them would leave three tracked files: the rule, these
-notes and the cmake fix.
+covered by `terminal/build-q4lite-local.sh`, which needs no change to `setup.py`; dropping them would
+leave four tracked files: the rule, these notes, the cmake fix and the script.
 
 `AGENTS.md` is a file upstream edits (it carries the release and engine versions), so expect a stop
 there on some syncs. Take upstream's file and paste the rule back:
