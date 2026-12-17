@@ -3684,7 +3684,9 @@ class Runner:
             text += (f" An engine ({', '.join(here[:3])}) is installed, but it did not pass Strata's check on this computer, so Strata looks for a working one "
                      "first. `strata components engine` says why.")
         elif not engine:
-            text += " The engine for your graphics card is downloaded first (from the update source; its size is shown when it starts)."
+            from strata_control import fork_engine_source       # this fork compiles its engines: the plan names the build instead of promising a download
+            text += (" " + fork_engine_source.plan_line() if fork_engine_source.refuses("engine") else
+                     " The engine for your graphics card is downloaded first (from the update source; its size is shown when it starts).")
         if intel:
             text += " For the Intel card Strata builds the model's pack from your files itself, once; it takes a few minutes and downloads nothing."
         return {"gb": gb, "parts": parts, "engine_missing": not engine and not here, "engine_usable": engine, "own_files": st.own_files, "text": text,

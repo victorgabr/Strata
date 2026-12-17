@@ -598,6 +598,9 @@ def _free_space_check(root: Path, need: int, ctx: "Context | None" = None, sha25
 
 
 def _download(ctx: Context, state_name: str, url_ref: str, size: int, sha256: str, label: str, feed: feedmod.Feed) -> Path:
+    from strata_control import fork_engine_source      # this fork compiles engines: the feed's are refused before a byte is asked for
+    if fork_engine_source.refuses(state_name):
+        raise UpdateError(fork_engine_source.line(label), 6)
     work = updates_dir(ctx.components) / "partial"
     partial = work / f"{sha256[:16]}.part"
     start = time.monotonic()

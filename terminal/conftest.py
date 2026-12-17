@@ -6,6 +6,10 @@ import tempfile
 
 import pytest as _pytest
 
+# This fork refuses the feed's engine packages (strata_control/fork_engine_source.py). The tests of
+# upstream's update paths download an engine on purpose, so a test session asks for the feed instead.
+os.environ.setdefault("STRATA_ENGINE_SOURCE", "feed")
+
 
 @_pytest.fixture(autouse=True)
 def _fresh_host_memory():
