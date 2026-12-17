@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT.parent / "tools" / "packaging"))
 import feed_tool  # noqa: E402
 import package_engine  # noqa: E402
 import setup  # noqa: E402
-from strata_control import components, engine_component as ec, qwen4_family as F, shape_engine, updater  # noqa: E402
+from strata_control import components, engine_component as ec, fork_engine_source as fes, qwen4_family as F, shape_engine, updater  # noqa: E402
 from tests.terminal import test_shape_engine as TS  # noqa: E402
 
 SECOND = F.STRATA_PROGRAM
@@ -376,6 +376,42 @@ class TestBuildQ4LiteWithBuildFlag(unittest.TestCase):
         self.assertFalse(bmock.called)                                          # the compiled strata must NOT take a .strata tier's run config
         self.assertTrue(fmock.called)                                           # the component (it carries strata-q4-lite) is fetched
         self.assertIn(F.STRATA_PROGRAM, buf.getvalue())                         # and the install says why
+
+
+class TestEnginePackagesRefused(unittest.TestCase):
+    """This fork compiles its engines (`terminal/build-q4lite-local.sh`), so the feed's engine packages are refused before
+    a byte is asked for: `strata_control/fork_engine_source.py`, and the guard at the top of `updater._download`. A sync that
+    loses those three lines fails here, which is the point: an open engine feed is the thing this fork avoids.
+    """
+
+    SHAPE_COMPONENTS = ("strata-q4-lite", "strata-hy4", "strata-inkling", "strata-ling32")
+
+    def setUp(self):
+        # a test session asks for the feed (terminal/conftest.py), so upstream's own update tests keep their downloads;
+        # these tests ask for the fork's default instead
+        self._env = mock.patch.dict(os.environ)
+        self._env.start()
+        os.environ.pop(fes.ENV, None)
+
+    def tearDown(self):
+        self._env.stop()
+
+    def test_the_strata_engine_and_the_engine_of_every_shape_are_refused(self):
+        for state in ("engine",) + self.SHAPE_COMPONENTS:
+            self.assertTrue(fes.refuses(state), state)
+            with self.assertRaises(updater.UpdateError) as got:
+                updater._download(None, state, "https://example.invalid/engine.tar", 1, "0" * 64, f"engine {state}", None)
+            self.assertIn("compiles its engines here", str(got.exception))
+            self.assertIn("build-q4lite-local.sh", str(got.exception))         # the refusal says how to build it here
+
+    def test_what_is_not_an_engine_is_left_alone(self):
+        for state in ("control", "app", "models", "strata-engine", "vision"):
+            self.assertFalse(fes.refuses(state), state)
+
+    def test_one_run_can_ask_for_a_package_anyway(self):
+        with mock.patch.dict(os.environ, {fes.ENV: "feed"}):
+            for state in ("engine",) + self.SHAPE_COMPONENTS:
+                self.assertFalse(fes.refuses(state), state)
 
 
 if __name__ == "__main__":
