@@ -112,13 +112,24 @@ installed, or the feed is newer. The pin does not change that choice, and neithe
 `--build` hunk. Numbers from 2026-12-09: the feed offers `0.1.77` (717,974,995 bytes), this PC has
 `0.1.78`, so the answer is "current" and 0 bytes.
 
-So a 718 MB request means one of:
+Since 2026-12-17 that comparison is the least of it: the fork refuses the package before a byte is
+asked for. `terminal/strata_control/fork_engine_source.py` decides, and `updater._download` — the one
+place where an engine download starts — refuses it before it opens a connection and says why
+("this Strata compiles its engines here", with the build command). Refused: the Strata engine (its
+state name `engine`) and the engine of every shape (`strata-q4-lite`, `strata-hy4`, `strata-inkling`,
+`strata-ling32`), whatever asked — `setup`, `strata launch`, `strata update`, `strata install` or the
+app's "Update engine" card. Not refused: Control, the app, model files, tokenizers and picture
+readers, which are not engines. A run that wants a package anyway says so:
+`STRATA_ENGINE_SOURCE=feed`; the test session sets it, so upstream's own update tests keep theirs.
 
+After the guard, a run cannot start that download: it stops with the refusal line instead, and the
+installed engine keeps serving. So a 718 MB request means one of:
+
+- the guard is gone, which is what a sync can do to it: the three lines at the top of
+  `updater._download`, or `STRATA_ENGINE_SOURCE=feed` is set in the environment;
 - the component folder was emptied: `~/.local/share/strata/components/shapes/q4_lite/engine`;
 - the run looked in a different folder: `STRATA_COMPONENTS_DIR` set, or setup started by another user
-  (`sudo ./setup.sh` reads that user's folder);
-- upstream released a newer engine than the last build here, which is the normal case: rebuild, then
-  run setup again.
+  (`sudo ./setup.sh` reads that user's folder).
 
 Two ways to build it here, either is enough:
 
@@ -136,20 +147,21 @@ the build and never reaches `shape_engine_fetch`). `--data-dir` names the folder
 weights, so the model is not fetched either; without `--vision off` setup also asks for the 0.9 GB
 picture reader (`mmproj…gguf`) — model data, not an engine.
 
-`--build` covers the Unsloth GGUF tiers (`UD-*`, `q2_0` .. `q8_0`) only. A `.strata` tier (`Compact`,
-`Balanced`, `Ultra`) runs on a second host program, `strata-q4-lite`, and the main `engine/CMakeLists.txt`
-never builds it, so that tier keeps fetching the component and setup says why. That program has its own
-CMake project (`engine/src/q4lite/CMakeLists.txt`), so it can be built here too:
+`--build` compiles the engine of the model's shape and stops before the component path, so it covers the
+Unsloth GGUF tiers (`UD-*`, `q2_0` .. `q8_0`). A `.strata` tier (`Compact`, `Balanced`, `Ultra`) goes
+through the component instead, and since v0.2.33 that costs nothing here: the owner's one-engine
+decision (2026-12-14) runs every `.strata` tier on the q4_lite `strata` on CUDA, SYCL and Metal, whose
+package holds `strata` alone (`qwen4_family.PACKAGE_PROGRAMS`; `qwen4_on_main_enabled` is true for
+every tier where there is no `strata-q4-lite`). The standalone host `strata-q4-lite`
+(`engine/src/q4lite/CMakeLists.txt`, `shape_engine.EXTRA_PROGRAMS`) is packaged only for AMD/HIP
+(`("strata", "strata-q4-lite")`), so this fork builds nothing extra for the `.strata` tiers: the pinned
+local `strata` is the engine those tiers run on. Measured on the TITAN RTX on 2026-12-17 with the
+0.1.83 build pinned:
 
-    cmake -S engine/src/q4lite -B terminal/engine-q4lite -DQ4LITE_CUDA_ARCH=75 -G Ninja
-    cmake --build terminal/engine-q4lite -j
+    sh terminal/bin/strata launch --plan --family qwen4-35b-a3b --model Balanced
+      download  About 37.7 GB to download: the model (37.7 GB). ...
 
-Nothing installs it as the shape's component today, and that is the one download this fork has not
-closed: the script's package holds `strata` only, and setup's `--build` branch skips the `.strata`
-tiers on purpose. To close it, put that program in the package beside `strata` — `shape_engine.EXTRA_PROGRAMS`
-names it, `shape_engine.check_program` runs `<program> --version` and expects it to answer with its own
-name — and drop the skip in `shape_engine_step`. Not built or run as of 2026-12-09 (this PC sets up the
-GGUF tier), so the recipe above is read from the CMake file, not measured.
+No engine line, and no offer of one.
 
 See what a run would pick, without downloading anything:
 
@@ -164,18 +176,21 @@ See what a run would pick, without downloading anything:
 What to expect:
 
     $ git q4check
-    pinned: 0.1.78-linux-x86_64-cuda-local
-    setup and `strata launch` will use: 0.1.78  .../shapes/q4_lite/engine/0.1.78-linux-x86_64-cuda-local/strata
+    pinned: 0.1.83-linux-x86_64-cuda-local
+    setup and `strata launch` will use: 0.1.83  .../shapes/q4_lite/engine/0.1.83-linux-x86_64-cuda-local/strata
 
     $ sh terminal/bin/strata launch --plan --family qwen4-35b-a3b --model UD-IQ4_XS
       download  About 0.9 GB to download: the picture reader (0.9 GB). ...
 
-No engine in that line: the download is gone. `sh terminal/bin/strata components engines` lists
-`q4_lite 0.1.78 86 MB cuda in use, newest, local build, not signed`. Measured on the TITAN RTX on
-2026-12-08: the installed package is 86 MB, and `ensure()` answered in 0.6 s with nothing fetched.
+No engine in that line: the download is gone. `sh terminal/bin/strata components engines` lists the
+shape engine as a local build in use. Measured on the TITAN RTX on 2026-12-08: the installed package is
+86 MB, and `ensure()` answered in 0.6 s with nothing fetched. On 2026-12-17 the whole `--all` (both
+engines of the v0.2.33 source, `-j 12`) took 17m52s and left both pinned at `0.1.83-linux-x86_64-cuda-local`.
 
-If upstream moves the engine version and you have not merged or rebuilt yet, the feed looks newer and
-setup would fetch it. Rebuild first (`git q4`), or stay ahead of the feed:
+If upstream moves the engine version and you have not merged or rebuilt yet, the feed looks newer than
+the pinned build. Nothing is fetched: `ensure()` is refused the package and the pinned engine keeps
+running, with the build line in its place. Rebuild (`git q4`, or `git buildall` for both engines), or
+stay ahead of the feed:
 
     VERSION=0.1.99 sh terminal/build-q4lite-local.sh --no-build
 
@@ -202,12 +217,16 @@ from the same build.
     LOCAL.md                                       these notes                 keep: this fork's notes
     engine/cmake/strata_gpu_engine.cmake           the link fix above          keep: needed to build
     terminal/build-q4lite-local.sh                 build, install, pin         keep: how the engine is built here
+    terminal/strata_control/fork_engine_source.py  the fork's own rule         keep: nothing to resolve, no upstream file
+    terminal/strata_control/updater.py             the guard in `_download`    keep: where an engine download would start
+    terminal/conftest.py                           `STRATA_ENGINE_SOURCE=feed`  keep: upstream's update tests need their downloads
     terminal/setup.py                              `--build` for q4_lite       optional now
     terminal/tests/terminal/test_q4_programs.py    the two tests of that       optional now
 
 Nothing goes back to upstream (see the rule below), so a sync only has to keep these. The last two are
 covered by `terminal/build-q4lite-local.sh`, which needs no change to `setup.py`; dropping them would
-leave four tracked files: the rule, these notes, the cmake fix and the script.
+leave seven tracked files: the rule, these notes, the cmake fix, the script, the policy file, the guard
+and the test line.
 
 `AGENTS.md` is a file upstream edits (it carries the release and engine versions), so expect a stop
 there on some syncs. Take upstream's file and paste the rule back:
@@ -222,5 +241,7 @@ there on some syncs. Take upstream's file and paste the rule back:
     stays in this fork's own commits. CONTRIBUTING.md still says how a change here is written, checked and
     measured.
 
-The cmake file and the setup.py hunk rarely meet an upstream edit in the same lines; if one does stop
-the merge, keep the fork's side (`git checkout --ours <file>`) and rebuild.
+The cmake file, the `setup.py` hunk and the `updater._download` guard rarely meet an upstream edit in
+the same lines; if one does stop the merge, keep the fork's side (`git checkout --ours <file>`) and
+rebuild. The guard is three lines at the top of the function: when upstream rewrites `_download`, move
+them back to the top of the new one, or every engine feed is open again.
