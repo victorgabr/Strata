@@ -218,6 +218,12 @@ from the same build.
   It is not a merge break; upstream's tree is green. Do not "fix" it by regenerating the index — that
   would commit local figures. Same for the `textual` screen tests on this box's Python: upstream's own
   tree fails the same ones (measured 2026-12-17 on a clean `v0.2.33` worktree: 6488 passed, 8 failed).
+- `cmake-cpu` reports one red test, `direct_file_async_test`: it writes its file to `/tmp`, and `/tmp` is
+  tmpfs on this PC, where `DirectFile` cannot open with `O_DIRECT` (errno 22, measured). Measured
+  2026-12-18: the same source with the temp file on the ext4 disk passes ("passed queued reads, short
+  EOF, wake, close drain, reopen"), and `DirectFile` reads 4096 bytes fine there. So it is the machine's
+  `/tmp`, not the code: the other 219 CPU tests pass. Fixing it for real means the test honouring
+  `TMPDIR`, which is upstream's file to change.
 
 ## What this fork changes in tracked files
 
