@@ -211,6 +211,8 @@ from the same build.
   decision, 2026-12-14). Only an AMD (HIP) install wants the second program `strata-q4-lite`
   (`shape_engine.EXTRA_PROGRAMS`), and the main CMake does not build it; on CUDA the tiers run on the
   pinned local build, so nothing is missing here.
+- A sync moved the engine version past your build: nothing is fetched (the refusal), and the pinned build
+  keeps serving. `git buildall` catches up, and `sh terminal/tools/check-fork.sh` says the rest is fine.
 - `docs` and `py-tools` report one red line, "bench results index": the index page counts the result
   folders under `bench/results/`, and this checkout keeps its own runs there that git does not track.
   It is not a merge break; upstream's tree is green. Do not "fix" it by regenerating the index — that
@@ -226,13 +228,32 @@ from the same build.
     terminal/strata_control/fork_engine_source.py  the fork's own rule         keep: nothing to resolve, no upstream file
     terminal/strata_control/updater.py             the guard in `_download`    keep: where an engine download would start
     terminal/conftest.py                           `STRATA_ENGINE_SOURCE=feed`  keep: upstream's update tests need their downloads
+    terminal/tools/check-fork.sh                   the short check             keep: what to run after a sync
     terminal/setup.py                              `--build` for q4_lite       optional now
-    terminal/tests/terminal/test_q4_programs.py    the two tests of that       optional now
+    terminal/tests/terminal/test_q4_programs.py    the tests of that           optional now
 
 Nothing goes back to upstream (see the rule below), so a sync only has to keep these. The last two are
 covered by `terminal/build-q4lite-local.sh`, which needs no change to `setup.py`; dropping them would
-leave seven tracked files: the rule, these notes, the cmake fix, the script, the policy file, the guard
-and the test line.
+leave eight tracked files: the rule, these notes, the cmake fix, the build script, the check script, the
+policy file, the guard and the test line.
+
+## What to check after a sync
+
+`python tools/check` runs everything: 6,662 Terminal cases, 2,844 server cases, the host (the app) and
+three engine compiles. On this PC it is well over an hour, and much of it does not touch how this PC
+works. Measured 2026-12-18 on the TITAN RTX box:
+
+    py-tests   6,662 cases   42m55s   493 of them are `textual` screens, which cost 2 s a case
+                                     (16m41s); the other 6,070 cases cost 0.26 s each
+    py-serve   2,863 cases   19m28s
+    py-tools   2,948 cases   11m31s   plus the bench-results index line (see above)
+    docs       7 lines        0m13s
+
+This PC runs a server and an agent, not the screen, so `sh terminal/tools/check-fork.sh` covers its
+surface in 27m45s: this fork's own rules, the plan/feed/pin/engine-component paths, the Control plane,
+lifecycle and process handling, and the whole server suite (3,781 cases, all green). It skips the screen
+tests and the compiles. Run the whole check before a merge; run this one to know the machine you use is
+fine. Neither replaces building the engine after a sync that touched `engine/` (`git buildall`).
 
 `AGENTS.md` is a file upstream edits (it carries the release and engine versions), so expect a stop
 there on some syncs. Take upstream's file and paste the rule back:
