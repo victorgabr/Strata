@@ -207,9 +207,15 @@ from the same build.
 - The choice is lost, or the package was pruned: `sh terminal/build-q4lite-local.sh --no-build` installs and
   chooses it again. `shape_engine._prune` keeps the two newest packages of a shape, so remove fetched
   ones: `sh terminal/bin/strata components remove <version> --family shape:q4_lite`.
-- The .strata tiers need a second program, `strata-q4-lite` (`shape_engine.EXTRA_PROGRAMS`). The main
-  CMake builds only `strata`, so those tiers still say "needs a newer engine". The GGUF builds
-  (Unsloth `UD-*`, `q2_0` .. `q8_0`) run on what is installed here.
+- The `.strata` tiers and the GGUF builds run on the same `strata` here since v0.2.33 (one-engine
+  decision, 2026-12-14). Only an AMD (HIP) install wants the second program `strata-q4-lite`
+  (`shape_engine.EXTRA_PROGRAMS`), and the main CMake does not build it; on CUDA the tiers run on the
+  pinned local build, so nothing is missing here.
+- `docs` and `py-tools` report one red line, "bench results index": the index page counts the result
+  folders under `bench/results/`, and this checkout keeps its own runs there that git does not track.
+  It is not a merge break; upstream's tree is green. Do not "fix" it by regenerating the index — that
+  would commit local figures. Same for the `textual` screen tests on this box's Python: upstream's own
+  tree fails the same ones (measured 2026-12-17 on a clean `v0.2.33` worktree: 6488 passed, 8 failed).
 
 ## What this fork changes in tracked files
 
