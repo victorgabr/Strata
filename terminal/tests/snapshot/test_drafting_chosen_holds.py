@@ -13,7 +13,6 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,7 +23,7 @@ from tests.snapshot.driver import drive_launch  # noqa: E402
 from tests.snapshot.matrix import MACHINES, MODEL_SETS, machine as get_machine, model_set as get_set  # noqa: E402
 from tests.snapshot.normalize import normalize  # noqa: E402
 from tests.snapshot.test_drafting_round_trip import argv, drafter, launches  # noqa: E402
-from tests.snapshot.world import World, context_for  # noqa: E402
+from tests.snapshot.world import World  # noqa: E402
 
 FLASH = [s for s in MODEL_SETS if s.family in ("qwen", "unsloth", "gyro")]
 
@@ -66,12 +65,12 @@ class ChosenHolds(unittest.TestCase):
                 self.assertEqual(setup_drafter(recs[1]), setup_drafter(recs[0]))
                 self.assertEqual(drafter(recs[1]), "mtp")
 
-    def test_the_models_screen_choice_still_decides_and_is_not_overwritten(self):
-        def app_says_dflash2(world):
+    def test_the_installed_config_choice_still_decides_and_is_not_overwritten(self):
+        def config_says_dflash2(world):
             cfg = json.loads(world.config_path.read_text(encoding="utf-8"))
             cfg["drafting"] = "dflash2"
             world.config_path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
-        recs = launches(get_machine("nv_resident"), get_set("ud_q4_k_xl"), [("mtp", False), (None, False)], prepare=app_says_dflash2)
+        recs = launches(get_machine("nv_resident"), get_set("ud_q4_k_xl"), [("mtp", False), (None, False)], prepare=config_says_dflash2)
         self.assertEqual(recs[0]["config_file"].get("drafting"), "mtp", "the word given wins at its own launch")
         self.assertEqual(recs[1]["config_file"].get("drafting"), "dflash2", "no word: the installed config's own choice (a later one) decides")
 
@@ -129,37 +128,6 @@ class ChosenOffline(unittest.TestCase):
                 rec = chosen_then_offline(get_machine(mkey), get_set("ud_q4_k_xl"), "dflash2", other_on_disk=True)
                 self.assertEqual(drafter(rec), "mtp", rec["engine"]["argv"])
                 self.assertEqual(rec["config_file"].get("drafting"), "dflash2")
-
-
-class TuiStep(unittest.TestCase):
-    """The TUI's Drafting step after a launch with a chosen drafter: it shows the choice that holds, and an Auto picked there is written, so it replaces it."""
-
-    def step(self, world, pick):
-        from strata_cli.launch import settings as S
-        from strata_cli.launch.screens import DraftingScreen
-        base = json.loads(world.config_path.read_text(encoding="utf-8"))
-        s = S.LaunchSettings(family=world.mset.family, model=world.mset.model, context=context_for(world.machine, world.mset))
-        menu = SimpleNamespace(columns=None, sel=None, current=None)
-        menu.set_items = lambda items, sel: setattr(menu, "sel", sel)
-        fake = SimpleNamespace(ctx=SimpleNamespace(settings=s, base_config=lambda: base), CHOICES=DraftingScreen.CHOICES,
-                               query_one=lambda _cls: menu, paint=lambda: None, menu=lambda: menu)
-        DraftingScreen.on_mount(fake)
-        shown = DraftingScreen.CHOICES[menu.sel][0]
-        menu.current = SimpleNamespace(key=pick or shown)
-        DraftingScreen.commit(fake)
-        return shown, s.drafting
-
-    def test_the_step_shows_the_chosen_drafter_and_auto_replaces_it(self):
-        m, s = get_machine("nv_resident"), get_set("ud_q4_k_xl")
-        world = World(m, s).build()
-        try:
-            with world.patched():
-                rec = drive_launch(world, ("--drafting", "mtp"), setup_runs=False)
-                self.assertNotIn("failed", rec)
-                self.assertEqual(self.step(world, None), ("mtp", "mtp"), "the step shows the MTP that holds; left as it is it stays")
-                self.assertEqual(self.step(world, "auto"), ("mtp", "auto"), "Auto picked is written, so it replaces the MTP")
-        finally:
-            world.close()
 
 
 if __name__ == "__main__":

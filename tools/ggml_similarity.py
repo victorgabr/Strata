@@ -262,7 +262,7 @@ def main():
     if a.files_from:
         files = [os.path.join(root, ln.strip()) for ln in open(a.files_from) if ln.strip()]
     else:
-        files = walk(root, top=a.top or ["engine", "terminal", "tools", "app"])
+        files = walk(root, top=a.top or ["engine", "terminal", "tools"])
     res = scan(a.ref, files, a.k_exact, a.k_norm, a.df_max, progress=lambda s: print(s, file=sys.stderr), min_run=a.min_run)
     rows = sorted(res.items(), key=lambda kv: -kv[1]["derived_lines"])
     lines = ["path\ttokens\tlines\tcov_exact\tcov_norm\tcov\tderived_lines\tmarker\tbest_ref"]

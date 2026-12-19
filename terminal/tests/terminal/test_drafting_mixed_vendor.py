@@ -119,17 +119,6 @@ class OtherCallers(unittest.TestCase):
             modelstate.resolved_drafting("auto", "qwen")                       # no config family known: as before
             self.assertEqual((got["backend"], got["archs"]), MIXED)
 
-    def test_screens(self):
-        from strata_cli.launch import screens
-        ctx = mock.Mock()
-        ctx.settings.family = sorted(drafting.SUPPORTED_FAMILIES)[0]
-        ctx.catalog.installed_backend.return_value = "hip"
-        got = []
-        with mock.patch.object(drafting, "detect_hardware", return_value=MIXED), mock.patch.object(drafting, "ENGINE_SERVES_DFLASH2", True), \
-                mock.patch.object(drafting, "hardware_support", side_effect=lambda b, a=None, m=None: got.append((b, a)) or drafting.Support(True, "x", "")):
-            screens.drafting_choice_available(ctx)
-        self.assertEqual(got, [("hip", ["gfx1100"])])
-
     def test_runner_auto_signals_and_drafting_inputs(self):
         from strata_cli.launch import runner
         catalog = mock.Mock()

@@ -48,21 +48,5 @@ class SetupSaysNone(unittest.TestCase):
             self.assertFalse(BANNED.search(words), (mode, words))
 
 
-class HostStringsSayNone(unittest.TestCase):
-    def test_the_locale_files_and_the_host_sources_carry_none(self):
-        src = ROOT / "app" / "host"
-        bad = []
-        for path in sorted((src / "src" / "locales").glob("*.json")):
-            for key, value in json.loads(path.read_text(encoding="utf-8")).items():
-                if isinstance(value, str) and re.search(r"memory plan|never wrong|least-used", value, re.I):
-                    bad.append(f"{path.name} {key}: {value[:80]}")
-        for path in list((src / "src").rglob("*.ts*")) + list((src / "server").rglob("*.mjs")):
-            lines = [l for l in path.read_text(encoding="utf-8").splitlines() if not l.lstrip().startswith(("/*", "*", "//"))]      # strings, not comments
-            text = "\n".join(lines)
-            if re.search(r"memory plan|never wrong|least-used parts", text, re.I):
-                bad.append(f"{path.relative_to(src)}")
-        self.assertEqual(bad, [])
-
-
 if __name__ == "__main__":
     unittest.main()

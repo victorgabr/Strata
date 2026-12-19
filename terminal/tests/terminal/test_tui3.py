@@ -133,12 +133,6 @@ class FolderChangeMovesNothing(unittest.TestCase):
         self.assertTrue(weights.is_file())
         self.assertFalse((new / "models").exists())
 
-    def test_the_screen_text_says_they_stay(self):
-        src = open(os.path.join(os.path.dirname(R.__file__), "screens.py"), encoding="utf-8").read()
-        self.assertIn("stay there and keep working", src)
-        self.assertNotIn("are moved into this folder when you start", src)
-
-
 class SaveWaitsForRestartAnswer(unittest.TestCase):
     """Save as a preset and launch: nothing is saved before the restart question is answered Restart."""
 
@@ -185,41 +179,6 @@ class SaveWaitsForRestartAnswer(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 r.run()
         self.assertEqual(saved, [1])
-
-    def test_the_save_screen_no_longer_writes_the_preset_itself(self):
-        import asyncio
-        from strata_cli.launch import store
-        from tests.terminal.test_launch_tui import Base, FakeRunner, press, make_ctx
-        from strata_cli.launch.app import LaunchApp
-
-        class Case(Base):
-            def runTest(self):
-                pass
-
-        case = Case()
-        case.setUp()
-        self.addCleanup(case.tearDown)
-        seen = {}
-
-        class Holding(FakeRunner):
-            def run(self, start=True):
-                seen["presets_during_run"] = [p.name for p in store.list_presets()]
-                return super().run(start)
-
-        with mock.patch("strata_cli.launch.app.Runner", Holding):
-            async def go():
-                app = LaunchApp(make_ctx())
-                async with app.run_test(size=(110, 34)) as pilot:
-                    await pilot.pause(0.2)
-                    await press(pilot, *("enter",) * 7, "n", "enter")
-                    self.assertEqual(store.list_presets(), [])           # still nothing on the Save screen
-                    await press(pilot, "enter")
-                    await pilot.pause(0.8)
-                    return [p.name for p in store.list_presets()]
-            after = asyncio.run(go())
-        self.assertEqual(seen["presets_during_run"], [])               # not saved before the runner's check
-        self.assertEqual(after, ["IQ3_S 128K"])                          # saved once the run went on
-
 
 class DraftingOffConfig(unittest.TestCase):
     """B10: the saved launch config has no --mtp in args when "mtp" is false, whatever made it false."""

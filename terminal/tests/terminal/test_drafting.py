@@ -546,14 +546,6 @@ class UnslothAndTheOtherFlashNextFiles(unittest.TestCase):
             self.assertEqual(drafting.choice_of("auto", family="unsloth", backend=backend), "dflash2", backend)
             for family in ("swift", "coder", "nvfp4"):
                 self.assertEqual(drafting.choice_of("auto", family=family, backend=backend), "mtp", (backend, family))
-        # the app's own copies of the rule (the host and the page) name the same families and the same names
-        host = (ROOT.parent / "app" / "host" / "server" / "native-settings.mjs").read_text(encoding="utf-8")
-        page = (ROOT.parent / "app" / "host" / "src" / "lib" / "drafting.ts").read_text(encoding="utf-8")
-        generated = (ROOT.parent / "app" / "host" / "server" / "policy-generated.mjs").read_text(encoding="utf-8")        # the host's copy is generated from drafting.py (strata_control/app_policy.py)
-        self.assertIn("DRAFTING_FAMILIES=GENERATED_DRAFTING_FAMILIES", host)
-        self.assertIn('DRAFTING_FAMILIES = ["qwen", "gyro", "unsloth"]', generated)
-        self.assertIn("DRAFTING_FAMILIES = ['qwen', 'gyro', 'unsloth']", page)
-        self.assertIn(r"-unsloth-[a-z0-9._-]+", generated)
 
 
 class TheInstalledEngineDecidesTheFlags(unittest.TestCase):
@@ -768,19 +760,17 @@ class WhatTheEngineSaid(unittest.TestCase):
                          "Drafting: MTP (the DFlash2 drafter isn't downloaded yet)")
 
 
-class WordsMatchTheApp(unittest.TestCase):
-    def test_every_line_the_engine_start_can_say_is_in_the_apps_catalog_in_all_nine_languages(self):
-        folder = ROOT.parent / "app" / "host" / "src" / "locales"
-        catalogs = {l: {**json.loads((folder / f"{l}.json").read_text(encoding="utf-8")), **json.loads((folder / f"df2-{l}.json").read_text(encoding="utf-8"))}
-                    for l in ("en", "de", "es", "fr", "ja", "ko", "pt", "ru", "zh")}
-        ids = {v: k for k, v in catalogs["en"].items()}
+class TheStartLinesHold(unittest.TestCase):
+    """The plain sentences the engine start can say, and what the engine's own log line maps back to. (The app's translated
+    catalog that used to be checked against these is not in this fork: LOCAL.md.)"""
+
+    def test_the_reason_table_and_the_lines_are_one_set(self):
         self.assertEqual(len(drafting.REASONS), 10)
         lines = [drafting.mtp_line(r) for r in (drafting.DIDNT_FIT, drafting.NOT_HERE, drafting.NOT_SUPPORTED, drafting.NOT_DOWNLOADED, drafting.NOT_THIS_CARD, drafting.DIDNT_START)]
         lines += [drafting.line("dflash2", drafting.NO_MTP), drafting.line("off", drafting.NONE_HERE), drafting.line("off", drafting.SHORT_OF_VRAM), drafting.line("mtp", drafting.NONE_IN_SLOTS)]
         for line in lines:
-            self.assertIn(line, ids, line)
-            for lang, catalog in catalogs.items():
-                self.assertTrue(catalog[ids[line]].strip(), f"{line} in {lang}")
+            self.assertTrue(line.strip(), line)
+        self.assertEqual(len(set(lines)), len(lines), "two reasons say the same sentence")
         # and what the engine's log makes of them
         self.assertEqual(drafting.fallback_note("--draft dflash2: out of memory"), drafting.mtp_line(drafting.DIDNT_FIT))
         self.assertEqual(drafting.fallback_note("--draft dflash2 is off: it is for one card and the CLI run"), drafting.mtp_line(drafting.NOT_HERE))

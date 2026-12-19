@@ -211,25 +211,10 @@ def run(a: argparse.Namespace) -> int:
             if not quiet:
                 print(render_view(snapshot, "overview", width=80, height=24))
             return 0
-        try:
-            from strata_cli.launch.monitor_ext import LaunchMonitor
-        except ImportError:
-            # the portable monitor bundle carries the read-only client only (no launch/Connect view): run the plain Monitor
-            try:
-                from strata_cli.monitor import MonitorApp
-            except ImportError:
-                return _error("monitor component missing; install the optional terminal UI dependency", 5, machine)
-            MonitorApp(endpoint, None, interval=a.interval, requests=a.requests,
-                       theme=a.theme, color=a.color, glyphs=a.glyphs).run()
-            return 0
-        # the one monitor, with the same seven views as the one `strata launch` opens (Connect is key 7 and works against this --url
-        # server); q just detaches here: nothing was started by this command, so there is nothing to stop
-        launch = found or {}
-        LaunchMonitor(endpoint, None, info={"url": endpoint.base_url, "urls": launch.get("urls") or [endpoint.base_url],
-                                            "lan_url": launch.get("lan_url"), "key": endpoint.credential or "", "model": "",
-                                            "profile": None, "name": None}, ask_quit=False, interval=a.interval, requests=a.requests,
-                      theme=a.theme, color=a.color, glyphs=a.glyphs).run()
-        return 0
+        # this fork carries no terminal screens (LOCAL.md): `strata status` and `strata monitor --once` print plain lines above, and the
+        # server's own web page is the live view. The screen monitor and the portable monitor bundle are not installed here.
+        return _error("this Strata has no terminal screens: use `strata monitor --once`, `strata status --json`, "
+                      "or the server's web page", 5, machine)
     except ClientError as e:
         return _error(str(e), e.exit_code, machine)
     except connections.ConnectionError as e:

@@ -68,7 +68,8 @@ class StatusOnTheStdlib(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-1500:])
         self.assertIn("RTX 5070", r.stdout)
 
-    def test_the_interactive_monitor_says_what_is_missing_instead_of_a_traceback(self):
+    def test_the_interactive_monitor_refuses_without_a_traceback(self):
+        # this fork has no screens at all: `monitor` with no --once stops with the fork's line (LOCAL.md)
         code = ("import io, sys\nfrom strata_cli import client, monitor_commands\n"
                 "client.Endpoint.snapshot = lambda self: {}\n"
                 "class Tty(io.StringIO):\n    def isatty(self):\n        return True\n"
@@ -78,13 +79,12 @@ class StatusOnTheStdlib(unittest.TestCase):
         r = run_without_rich(code)
         self.assertEqual(r.returncode, 5, r.stderr[-1500:])
         self.assertNotIn("Traceback", r.stderr)
-        self.assertIn("monitor component missing", r.stderr + r.stdout)
+        self.assertIn("this Strata has no terminal screens", r.stderr + r.stdout)
 
 
-class TheNameStaysWhereItWas(unittest.TestCase):
-    def test_overview_still_exports_short_gpu(self):
-        from strata_cli import overview, render
-        self.assertIs(overview.short_gpu, render.short_gpu)
+class TheShortCardName(unittest.TestCase):
+    def test_short_gpu_shortens_a_card_name(self):
+        from strata_cli import render
         self.assertEqual(render.short_gpu("NVIDIA GeForce RTX 5070"), "RTX 5070")
         self.assertEqual(render.short_gpu("AMD Radeon RX 9070 XT"), "RX 9070 XT")
         self.assertEqual(render.short_gpu(None), "graphics card")

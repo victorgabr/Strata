@@ -9,9 +9,12 @@ compatible pack that fits the selected model and hardware. ISTA-DASLab is the de
 memory-saving fallback and is currently slower. Honor an explicit user choice. This is recommendation policy;
 existing executable defaults may differ, so inspect the plan and choose the family explicitly.
 
-Strata has three parts:
+Strata upstream has three parts. **This fork carries two of them: the Terminal, and the engine and the server.**
+There is no desktop app and no Terminal screen here — the wizard, the rich monitor and the whole `app/` tree are
+deleted, and `sh terminal/tools/fork-strip-ui.sh --check` says whether a sync brought any of it back
+([LOCAL.md](LOCAL.md)).
 
-- **The app** (`app/desktop`, the Tauri shell; `app/host`, the Node host and the web UI). It is for people who do
+- **The app** (upstream only; not in this fork) (`app/desktop`, the Tauri shell; `app/host`, the Node host and the web UI). It is for people who do
   not want a terminal. One installer per system ([latest release](https://github.com/Niko1221/Strata/releases/latest)):
   `Strata-0.2.33-windows-x64-setup.exe`, `Strata-0.2.33-linux-x86_64.AppImage`, `Strata-0.2.33-macos-arm64.dmg`.
   The Windows and Linux installers carry no engine: the app downloads the engine for the graphics card on first
@@ -25,9 +28,9 @@ Strata has three parts:
 
 ## Installing Strata for a user
 
-Follow **[docs/AI_SETUP.md](docs/AI_SETUP.md)**. For a user who wants the desktop app, send them to the installer
-for their system (above) and [docs/INSTALL.md](docs/INSTALL.md). For an agent that has a shell, use the Terminal; the
-short version is:
+Follow **[docs/AI_SETUP.md](docs/AI_SETUP.md)**. This fork has no installer and no desktop app: a person who wants a
+server from this checkout runs `sh setup.sh --host ...` (see [LOCAL.md](LOCAL.md)), and everything else in this section
+is the Terminal's, unchanged. For an agent that has a shell, use the Terminal; the short version is:
 
 1. Install the Terminal. It needs no administrator rights.
 
@@ -71,12 +74,12 @@ Source setup does not make an unsupported model or backend compatible. Strata's 
   the packages and the update feed: [packaging/README.md](tools/packaging/README.md) and [packaging/UPDATES.md](tools/packaging/UPDATES.md).
 - AMD (HIP) build and validation: [docs/AMD_HIP.md](docs/AMD_HIP.md); multi-GPU: [docs/MULTI_GPU.md](docs/MULTI_GPU.md);
   Mac (Metal): [docs/MAC.md](docs/MAC.md).
-- Tests: the Terminal and Control tests are in `terminal/tests/terminal` (`python -m pytest terminal/tests/terminal`). The app's UI
-  tests run with `npm test` in `app/host`. Setup's own tests run without a GPU or downloads:
+- Tests: the Terminal and Control tests are in `terminal/tests/terminal` (`python -m pytest terminal/tests/terminal`). This fork has no
+  app, so there is no `npm test` to run. Setup's own tests run without a GPU or downloads:
   `python tools/test_setup_<name>.py` (for example `terminal/tools/test_setup_amd.py`, `terminal/tools/test_setup_choices.py`).
 - **Before a merge run the whole check, not the folder you changed:** `python tools/check` (the steps GitHub's "Checks" workflow runs; `--list`
   names them, `--only STEP` runs one). It covers `terminal/tests` (py-tests), `terminal/serve` (py-serve), `terminal/tools` and `tools`
-  (py-tools), the host's typecheck, tests and build, the config snapshot, the docs checks and the CPU CMake preset, and where the toolkit is there the engine
+  (py-tools), the config snapshot, the docs checks and the CPU CMake preset, and where the toolkit is there the engine
   builds without the Qwen4 shape (cmake-metal on macOS, cuda-compile, hip-compile: a change to shared engine code must build in them). A change to a switch or a
   default (a model's release, a table, a source) moves tests in all of those folders: running only `terminal/tests/terminal` let a red check
   through for weeks. See [CONTRIBUTING.md](.github/CONTRIBUTING.md#run-the-whole-check-before-you-merge) for the Windows and macOS side.

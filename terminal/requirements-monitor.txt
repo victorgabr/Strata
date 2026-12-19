@@ -1,2 +1,4 @@
 # Optional terminal monitor only. The core server and `strata status` use stdlib.
+# This fork carries no Terminal UI (LOCAL.md): `setup.py`'s `runtime_packages()` does not read this file, so `textual` is never
+# installed here. The file and its pin stay so upstream's packaging inputs and `tools/packaging/locks/` still resolve.
 textual==8.2.8

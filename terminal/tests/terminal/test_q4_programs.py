@@ -404,8 +404,15 @@ class TestEnginePackagesRefused(unittest.TestCase):
             self.assertIn("compiles its engines here", str(got.exception))
             self.assertIn("build-q4lite-local.sh", str(got.exception))         # the refusal says how to build it here
 
-    def test_what_is_not_an_engine_is_left_alone(self):
-        for state in ("control", "app", "models", "strata-engine", "vision"):
+    def test_the_desktop_app_is_refused_too(self):
+        # this fork carries no desktop app (LOCAL.md): its own feed entry is refused the same way
+        self.assertTrue(fes.refuses("app"))
+        with self.assertRaises(updater.UpdateError) as got:
+            updater._download(None, "app", "https://example.invalid/app.tar", 1, "0" * 64, "Strata app 0.99.0", None)
+        self.assertIn("no desktop app", str(got.exception))
+
+    def test_what_is_not_an_engine_or_the_app_is_left_alone(self):
+        for state in ("control", "models", "strata-engine", "vision"):
             self.assertFalse(fes.refuses(state), state)
 
     def test_one_run_can_ask_for_a_package_anyway(self):

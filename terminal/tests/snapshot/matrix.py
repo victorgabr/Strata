@@ -73,13 +73,12 @@ MODEL_SETS: tuple[ModelSet, ...] = (
 )
 
 #: setup is listed so the table has its row; see driver.drive_setup for why it is not driven today.
-ENTRY_POINTS = ("setup", "launch", "app_plain", "app_models")
+#: This fork carries no desktop app (LOCAL.md), so the app's two Load entry points are not part of the matrix.
+ENTRY_POINTS = ("setup", "launch")
 
 ENTRY_TITLES = {
     "setup": "strata setup / setup.py config generation",
     "launch": "strata launch (Terminal)",
-    "app_plain": "the app's plain Load (no Drafting choice)",
-    "app_models": "the app's Models-screen Load (Drafting: Auto)",
 }
 
 

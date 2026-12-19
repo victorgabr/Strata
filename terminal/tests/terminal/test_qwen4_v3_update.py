@@ -764,17 +764,6 @@ class UpdateBringsTheEngine(unittest.TestCase):
         self.engine.update(version="0.1.79", main=True)
         self.assertIsNone(strata_mcp.Strata.tier_update_of(self.cfg)["engine"])
 
-    def test_the_terminal_says_the_size_includes_the_engine(self):
-        from strata_cli.launch import screens
-        row = mock.Mock(model="Compact")
-        plain = screens.ModelScreen.update_words(None, row)
-        with_engine = screens.ModelScreen.update_words(None, row, {"bytes": 905_000_000})
-        self.assertIn("newer Qwen4 engine", with_engine)
-        self.assertIn("0.9 GB", with_engine)
-        self.assertNotIn("engine", plain)
-        gb = F.FILES[F.MODEL_FILES["Compact"]][0] / 1e9
-        self.assertTrue(with_engine.startswith(f"{gb + 0.905:.0f} GB"), with_engine)
-
     def test_the_progress_lines_name_the_engine_step_and_then_the_v3_download(self):
         lines = ["  " + setup.QWEN4_ENGINE_STEP_LINE, "  0.45 / 0.90 GB", "  Downloading the new file ...", "  4.00 / 8.00 GB", "UPDATE-RESULT {\"updated\": true}"]
 

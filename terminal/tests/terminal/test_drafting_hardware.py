@@ -380,56 +380,5 @@ class TheQ4Pack(unittest.TestCase):
             self.assertEqual(drafting_fetch.ensure(d / "data2").read_bytes(), blob)
 
 
-class TheTerminalStep(unittest.TestCase):
-    """strata launch: the Drafting step exists only where there is something to choose."""
-
-    def flow(self, family, hardware):
-        from types import SimpleNamespace
-        from strata_cli.launch.screens import flow_for
-        ctx = SimpleNamespace(computer=SimpleNamespace(usable_gpus=[0]), settings=SimpleNamespace(family=family))
-        with mock.patch.object(drafting, "detect_hardware", return_value=hardware), serving_dflash2():
-            return flow_for(ctx)
-
-    def test_only_flash_next_on_a_cuda_or_hip_engine_gets_the_step(self):
-        flow = self.flow("qwen", ("cuda", ["sm_120"]))
-        self.assertIn("drafting", flow)
-        self.assertEqual(flow.index("drafting"), flow.index("pictures") + 1)
-        self.assertIn("drafting", self.flow("gyro", ("hip", ["gfx1151"])))
-        self.assertIn("drafting", self.flow("unsloth", ("cuda", ["sm_120"])))
-        self.assertIn("drafting", self.flow("coder", ("cuda", ["sm_120"])), "the Coder has the step too (owner 2026-12-15: Auto = DFlash2 + menu)")
-        for family in ("swift", "nvfp4", "qwen36", None):
-            self.assertNotIn("drafting", self.flow(family, ("cuda", ["sm_120"])), family)
-        self.assertIn("drafting", self.flow("qwen", ("sycl", [])))
-        for hardware in (("cpu", []), (None, [])):
-            self.assertNotIn("drafting", self.flow("qwen", hardware), hardware)
-
-    def test_the_choice_is_saved_as_the_flag_would_and_auto_writes_nothing(self):
-        from types import SimpleNamespace
-        from strata_cli.launch import settings as S
-        from strata_cli.launch.screens import DraftingScreen
-        self.assertEqual([k for k, _ in DraftingScreen.CHOICES], list(S.DRAFTING_MODES))
-        for key, saved in (("dflash2", "dflash2"), ("auto", None), ("off", "off")):
-            fake = SimpleNamespace(ctx=SimpleNamespace(settings=S.LaunchSettings(), base_config=lambda: None), menu=lambda key=key: SimpleNamespace(current=SimpleNamespace(key=key)))
-            DraftingScreen.commit(fake)
-            self.assertEqual(fake.ctx.settings.drafting, saved)
-        # the model's file holds the app's older choice: Auto is written, so it wins; the other rows are as before
-        for key, in_file, saved in (("auto", {"drafting": "mtp"}, "auto"), ("auto", {"drafting": "auto"}, None), ("auto", {}, None), ("mtp", {"drafting": "dflash2"}, "mtp")):
-            fake = SimpleNamespace(ctx=SimpleNamespace(settings=S.LaunchSettings(), base_config=lambda in_file=in_file: in_file), menu=lambda key=key: SimpleNamespace(current=SimpleNamespace(key=key)))
-            DraftingScreen.commit(fake)
-            self.assertEqual(fake.ctx.settings.drafting, saved, (key, in_file))
-
-    def test_the_words_are_the_apps_words(self):
-        folder = ROOT.parent / "app" / "host" / "src" / "locales"
-        en = json.loads((folder / "df2-en.json").read_text(encoding="utf-8"))
-        self.assertEqual((en["df03"], en["df04"], en["df05"]), (drafting.LINE_TESTED, drafting.LINE_SLOWER, drafting.LINE_UNTESTED))
-        self.assertEqual(en["df21"], drafting.LINE_METAL)
-        self.assertEqual(en["df06"], drafting.mtp_line(drafting.NOT_THIS_CARD))
-        self.assertEqual(en["df07"], "There is no internet connection, so the DFlash2 drafter can't be downloaded now.")
-        self.assertEqual(en["df09"], drafting.ONE_REQUEST_NOTE)
-        self.assertEqual(en["df10"], drafting.line("off", drafting.NONE_HERE))
-        self.assertEqual(en["df11"], drafting.line("dflash2", drafting.NO_MTP))
-        self.assertEqual(en["df12"].replace("{0}", "1.2"), "Choosing DFlash2 downloads its drafter: about 1.2 GB, once.")
-
-
 if __name__ == "__main__":
     unittest.main()

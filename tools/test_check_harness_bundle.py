@@ -16,7 +16,6 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "packaging"))
 import check_harness_bundle as gate  # noqa: E402
 
-REPO = Path(__file__).resolve().parent.parent
 COMMIT = "571902028a75c64c1d767f4ae5fd099485f0ddf0"
 FILES = {  # patched file -> bytes of the patched version (a stand-in; the test pin is built from these)
     "node_modules/@earendil-works/pi-ai/dist/api/simple-options.js": b"// patched pi-ai\n",
@@ -200,15 +199,6 @@ class GateTests(unittest.TestCase):
         code, text = self.run_gate(str(appimage))
         self.assertEqual(code, 0, text)
         self.assertIn("appimage linux", text)
-
-
-class RepoPin(unittest.TestCase):
-    def test_the_real_pin_names_a_commit_a_version_and_three_patches(self):
-        p = json.loads((REPO / "app" / "desktop" / "harness-pin.json").read_text(encoding="utf-8"))
-        self.assertRegex(p["commit"], r"^[0-9a-f]{40}$")
-        self.assertEqual([x["id"] for x in p["patches"]], IDS)
-        for x in p["patches"]:
-            self.assertRegex(x["afterSha256"], r"^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":

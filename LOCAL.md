@@ -104,6 +104,79 @@ family engine. `git q4check` lists both engines, the pin of each, and what is in
 same version replaces the local package (a downloaded package is never deleted). This model does not need
 it — it is there so that one command after a sync leaves no engine downloaded at all.
 
+## No screens, no desktop app
+
+This PC runs `sh setup.py --host ...` once and answers agents over the network: the server's OpenAI- and
+Anthropic-compatible API, its web page, and the Terminal's commands with flags. It has no screen wizard, no
+interactive monitor and no desktop app, so those parts of upstream are deleted in this fork (v0.2.33 base):
+
+    app/                                              the desktop app and its Node host (1,519 files)
+    terminal/strata_cli/launch/{screens,app,widgets,monitor_ext}.py
+    terminal/strata_cli/{monitor,overview,dashboard,detail_dashboard,consoleinfo}.py
+    terminal/strata_control/app_policy.py             the app's copy of the settings rules
+    terminal/tools/{portable_monitor_smoke,portable_monitor_pty_smoke,monitor_soak,test_appimage_elf}.py
+    tools/packaging/monitor_bundle.py                 the portable monitor bundle
+    tools/release/app_mode_install_gate.py            the desktop app's install mode
+    .github/workflows/terminal-portable-monitor.yml   its CI job
+    49 test files under terminal/tests                the screens, the bundle, the app installer, the app's
+                                                      two Load entry points of the config snapshot
+    docs/terminal-previews/                           the text and picture captures of the screens
+
+What stays is what this PC uses: `setup.py`, `strata launch` with flags, `serve/` (API, web page, the same
+key), `strata status`, `strata logs`, `strata components`, the Control plane, the engine build and its tests.
+
+Files that stay were edited, not deleted:
+
+- `terminal/requirements.txt` installs no `textual` and no `rich`; `terminal/requirements-monitor.txt` is gone,
+  so setup's runtime install and `tools/packaging/lock_wheels.py` carry no screen wheels.
+- `strata launch` with no flags asks in plain lines — the path upstream itself takes with `--no-tui`, on a
+  machine with no `textual`, or with nobody at the keyboard. The interactive `strata monitor` says what to use
+  instead (`strata monitor --once`, `strata status --json`, `strata logs`, the server's web page) and stops.
+  Nothing else changed, so upstream's plain-path tests still pass.
+- The feed's desktop-app package is refused like an engine: `fork_engine_source.refuses("app")` is true, because
+  this fork has no app to update.
+- `tools/check` has no `host-typecheck` / `host-test` / `host-build` / `app-gate` step; `check.yml` and
+  `snapshot.yml` no longer install Node. The config snapshot has two entry points (`setup`, `launch`); its
+  golden files were regenerated with `STRATA_SNAPSHOT_UPDATE=1`: 5,328 lines removed and none added, so the
+  `launch` and `setup` records are byte-identical to upstream's.
+- `terminal/data/settings-register.json` was regenerated: `LAUNCH_PATHS` in `tools/settings_register.py` has no
+  `app/host/server`, and the two hand-written entries that cited the host's `.mjs`/`.ts` files now cite
+  `terminal/strata_control/qwen4_family.py` and `ling32_fit.py`. The logo moved from
+  `app/host/public/brand/` to `docs/brand/` so `README.md` and `docs/MEDIA_KIT.md` still resolve.
+
+A sync brings a deleted file back whenever upstream edited it. See what came back, then strip it again:
+
+    sh terminal/tools/fork-strip-ui.sh --check     what is there now
+    sh terminal/tools/fork-strip-ui.sh             remove it, regenerate the register and the goldens
+
+The paths it works from are in that script, and it prints the handful of in-file edits to re-check by hand —
+a merge keeps those lines on their own unless it stopped in exactly those lines.
+
+Tests that stay were also edited, not only deleted. About forty of them checked the Terminal against a file of
+the app (`src/locales/*-en.json`, `native-resources.mjs`, `native-settings.mjs`, `control-runtime.mjs`,
+`tauri.conf.json`, `Cargo.toml`), drove a screen or the rich dashboard, or built the portable monitor bundle.
+Those halves were dropped and the rest of each test kept, so a Terminal rule is still checked where it can be:
+`test_drafting.py` keeps the reason table and the log mapping but no longer compares the nine app catalogs;
+`test_connections.py` keeps the CLI and the plain-proxy checks without the `monitor.pyz` halves;
+`test_status_without_rich.py` expects the fork's own refusal line for `strata monitor`. Whole tests went only
+where the subject was the deleted thing (the app's release config in `test_release_config.py`, the app's version
+in `test_tuiqa_version.py`, the `Access` screen in `test_access_cursor_key.py`, the rich detail page in
+`test_visual_detail.py`). The packaging tests under `tools/` were the same story: `tools/test_app_mode_install_gate.py`
+went with the gate it tested, `test_check_harness_bundle.py` lost the half that read the app's `harness-pin.json`, and
+`test_appimage_build.py` no longer compares the AppImage manifest with the app's Node and harness pins (it checks the
+manifest's own fields). The AppImage chain itself (`tools/packaging/appimage/`) builds the desktop app's AppImage from
+Tauri output, so nothing on this PC runs it; the scripts stay for reading. Three server tests were the same: the
+run-config words test no longer reads the app's `run-config-check.mjs` (it compares the server's refusal sentence with
+its own parser), the average-speed test no longer reads the deleted Terminal Overview, and the VRAM-hit-rate test lost
+the half that read the app's `Monitor.tsx`. To find that kind of coupling after a sync, without reading a page of
+failures:
+
+    python -m pytest terminal/tests/terminal/test_fork_no_ui_tests.py    # also step 1 of check-fork.sh
+
+It scans every test under `terminal/tests`, `terminal/serve` and `tools` (691 files here). It fails with the file and
+line of any test that imports a deleted module or names a deleted path, including a path built with `/`
+(`ROOT / "app" / "desktop" / "harness-pin.json"`), and it fails if one of the deleted modules ever becomes importable.
+
 ## Why setup can still ask for the 718 MB
 
 The rule in `shape_engine.ensure()` (setup step 4, and `strata launch`) is one comparison: the newest
@@ -116,10 +189,10 @@ Since 2026-12-17 that comparison is the least of it: the fork refuses the packag
 asked for. `terminal/strata_control/fork_engine_source.py` decides, and `updater._download` — the one
 place where an engine download starts — refuses it before it opens a connection and says why
 ("this Strata compiles its engines here", with the build command). Refused: the Strata engine (its
-state name `engine`) and the engine of every shape (`strata-q4-lite`, `strata-hy4`, `strata-inkling`,
-`strata-ling32`), whatever asked — `setup`, `strata launch`, `strata update`, `strata install` or the
-app's "Update engine" card. Not refused: Control, the app, model files, tokenizers and picture
-readers, which are not engines. A run that wants a package anyway says so:
+state name `engine`), the engine of every shape (`strata-q4-lite`, `strata-hy4`, `strata-inkling`,
+`strata-ling32`) and the desktop app (`app`, which this fork does not carry), whatever asked — `setup`,
+`strata launch`, `strata update` or `strata install`. Not refused: Control, model files, tokenizers and
+picture readers, which are not engines and not the app. A run that wants a package anyway says so:
 `STRATA_ENGINE_SOURCE=feed`; the test session sets it, so upstream's own update tests keep theirs.
 
 After the guard, a run cannot start that download: it stops with the refusal line instead, and the
@@ -213,11 +286,19 @@ from the same build.
   pinned local build, so nothing is missing here.
 - A sync moved the engine version past your build: nothing is fetched (the refusal), and the pinned build
   keeps serving. `git buildall` catches up, and `sh terminal/tools/check-fork.sh` says the rest is fine.
-- `docs` and `py-tools` report one red line, "bench results index": the index page counts the result
-  folders under `bench/results/`, and this checkout keeps its own runs there that git does not track.
+- `docs` and `py-tools` report one red line, "bench results index": `tools/bench_results_index.py --check`
+  counts the result folders under `docs/bench-results/`, and this checkout keeps ten of its own TITAN RTX
+  runs there that git does not track (measured 2026-12-18: 193 folders counted against the tracked 183).
   It is not a merge break; upstream's tree is green. Do not "fix" it by regenerating the index — that
-  would commit local figures. Same for the `textual` screen tests on this box's Python: upstream's own
-  tree fails the same ones (measured 2026-12-17 on a clean `v0.2.33` worktree: 6488 passed, 8 failed).
+  would commit local figures.
+- A sync restored a screen or app file: `sh terminal/tools/fork-strip-ui.sh --check` names it. The screen
+  tests are gone from this fork, so upstream's `textual` failures on this box's Python (measured 2026-12-17
+  on a clean `v0.2.33` worktree: 6488 passed, 8 failed) are no longer anyone's problem here.
+- `py-tests` reports two red lines, both in `tests/terminal/test_drafting_sycl_paths.py`: this PC keeps a work
+  folder beside the checkout (`../Strata-data/`, with its `models/` and `dflash2/`), and `drafting._sycl_host_path`
+  takes the first root that already holds the default mount, so it answers `../Strata-data/...` while the test
+  expects the folder above the checkout. Measured 2026-12-18: the same file passes 5/5 in a clean worktree of the
+  same engine (`/tmp/v0233`, no sibling). It is this folder, not the code; nothing here reads it wrongly.
 - `cmake-cpu` reports one red test, `direct_file_async_test`: it writes its file to `/tmp`, and `/tmp` is
   tmpfs on this PC, where `DirectFile` cannot open with `O_DIRECT` (errno 22, measured). Measured
   2026-12-18: the same source with the temp file on the ext4 disk passes ("passed queued reads, short
@@ -235,8 +316,18 @@ from the same build.
     terminal/strata_control/updater.py             the guard in `_download`    keep: where an engine download would start
     terminal/conftest.py                           `STRATA_ENGINE_SOURCE=feed`  keep: upstream's update tests need their downloads
     terminal/tools/check-fork.sh                   the short check             keep: what to run after a sync
+    terminal/tools/fork-strip-ui.sh                the strip list              keep: what a sync brings back
+    terminal/requirements.txt (-dev, no -monitor)  no textual, no rich         keep: what this PC installs
+    terminal/strata_cli/monitor_commands.py        the plain refusal           keep: the monitor's entry point
+    terminal/strata_cli/launch/cmd.py              plain questions instead     keep: the launch entry point
+    tools/check, .github/workflows/{check,snapshot}.yml   no app or host steps  keep: what the checks run
+    terminal/tests/snapshot/{matrix,driver,test_config_snapshot,report}.py     two entry points, no Node
+    terminal/data/settings-register.json           regenerated                 keep: the register names the code
+    docs/brand/, docs/README.md, docs/MEDIA_KIT.md, README.md, docs/lang/*      the logo's new place
     terminal/setup.py                              `--build` for q4_lite       optional now
     terminal/tests/terminal/test_q4_programs.py    the tests of that           optional now
+    terminal/tests/terminal/ (about 40 files)      app and screen halves out   keep: what is left still checks it
+    terminal/tests/terminal/test_fork_no_ui_tests.py  a sync's coupling guard  keep: it names what came back
 
 Nothing goes back to upstream (see the rule below), so a sync only has to keep these. The last two are
 covered by `terminal/build-q4lite-local.sh`, which needs no change to `setup.py`; dropping them would
@@ -245,21 +336,22 @@ policy file, the guard and the test line.
 
 ## What to check after a sync
 
-`python tools/check` runs everything: 6,662 Terminal cases, 2,844 server cases, the host (the app) and
-three engine compiles. On this PC it is well over an hour, and much of it does not touch how this PC
-works. Measured 2026-12-18 on the TITAN RTX box:
+`python tools/check` used to run everything: 6,662 Terminal cases, 2,844 server cases, the host (the app) and
+three engine compiles, well over an hour. After the strip there is no host step and no screen case left to
+wait for. Measured 2026-12-18 on the TITAN RTX box, this fork:
 
-    py-tests   6,662 cases   42m55s   493 of them are `textual` screens, which cost 2 s a case
-                                     (16m41s); the other 6,070 cases cost 0.26 s each
-    py-serve   2,863 cases   19m28s
-    py-tools   2,948 cases   11m31s   plus the bench-results index line (see above)
-    docs       7 lines        0m13s
+    py-tests   5,946 cases   22m12s   5,874 passed, 70 skipped, 2 failed (the `../Strata-data` line above)
+    py-serve   2,862 cases   20m00s   2,843 passed, 19 skipped, 0 failed
+    py-tools   2,923 cases   11m23s   2,890 passed, 32 skipped, 1 failed: the bench-results index (above)
+    docs       7 lines        0m12s   6 pass, the same bench-results index line
+    snapshot     63 cases      5m01s   the two entry points, goldens unchanged from upstream's
 
 This PC runs a server and an agent, not the screen, so `sh terminal/tools/check-fork.sh` covers its
-surface in 27m45s: this fork's own rules, the plan/feed/pin/engine-component paths, the Control plane,
-lifecycle and process handling, and the whole server suite (3,781 cases, all green). It skips the screen
-tests and the compiles. Run the whole check before a merge; run this one to know the machine you use is
-fine. Neither replaces building the engine after a sync that touched `engine/` (`git buildall`).
+surface in 27m46s (measured 2026-12-18, every step green): this fork's own rules and the coupling guard,
+the plan/feed/pin/engine-component paths (785 cases), the Control plane with lifecycle and process
+handling (92), and the whole server suite (2,843). It skips the compiles. Run the whole check before a
+merge; run this one to know the machine you use is fine. Neither replaces building the engine after a
+sync that touched `engine/` (`git buildall`).
 
 `AGENTS.md` is a file upstream edits (it carries the release and engine versions), so expect a stop
 there on some syncs. Take upstream's file and paste the rule back:

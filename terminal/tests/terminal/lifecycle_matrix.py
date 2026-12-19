@@ -645,86 +645,6 @@ def windows_press(pid: int, text: str) -> None:
     subprocess.run([sys.executable, "-c", code, text], creationflags=subprocess.DETACHED_PROCESS, check=True, timeout=30)
 
 
-def monitor_case(rig: Rig, how: str) -> Result:
-    """The Textual monitor starts no engine. Quitting it (`q`) or killing it ends the monitor and leaves a service
-    started elsewhere untouched; nothing of the monitor is left behind."""
-    rig.clear_marks()
-    started = runtime_start(rig)
-    if started.get("state") != "ready":
-        raise RuntimeError(f"not ready: {started}")
-    owner = owner_pid(rig)
-    service = rig.tree(owner)
-    argv = [sys.executable, str(ROOT / "strata.py"), "monitor", "--url", f"http://127.0.0.1:{rig.port}"]
-    env = {**rig.env, "TERM": "xterm-256color", "COLUMNS": "120", "LINES": "40"}
-    master = child = None
-    if WINDOWS:
-        info = subprocess.STARTUPINFO()
-        info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        info.wShowWindow = 7
-        monitor = subprocess.Popen(argv, cwd=ROOT, env=env, creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=info)
-        pid, alive = monitor.pid, lambda: monitor.poll() is None
-    else:
-        import fcntl, pty, struct, termios
-        child, master = pty.fork()
-        if child == 0:
-            os.chdir(ROOT)
-            _default_signals()
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))     # a terminal that has a size
-            os.execve(sys.executable, argv, env)
-        pid = child
-        gone = []
-
-        def drain():                                  # a TUI paints without pause; a full pty buffer would freeze it
-            while True:
-                try:
-                    if not os.read(master, 65536):
-                        return
-                except OSError:
-                    return
-        import threading
-        threading.Thread(target=drain, daemon=True).start()
-
-        def alive():
-            if gone:
-                return False
-            try:
-                done, _ = os.waitpid(child, os.WNOHANG)
-            except ChildProcessError:
-                done = child
-            if done:
-                gone.append(True)
-            return not done
-    problems = []
-    time.sleep(4)
-    if not alive():
-        problems.append("the monitor did not stay up (is Textual installed here?)")
-    mine = rig.tree(pid)
-    if how == "quit":
-        if WINDOWS:
-            windows_press(pid, "q")
-        else:
-            os.write(master, b"q")
-    else:
-        kill_hard(pid)
-    deadline = time.monotonic() + 15
-    while alive() and time.monotonic() < deadline:
-        time.sleep(0.2)
-    if alive():
-        problems.append(f"the monitor did not end on '{how}'")
-    if master is not None:
-        os.close(master)
-    left = rig.wait_gone(mine, 15)
-    if left:
-        problems.append(f"monitor processes left: {left}")
-    if not port_open(rig.port) or rig.survivors(service) != [f"{i.pid} {' '.join(i.cmd)[:90]}" for i in service
-                                                           if procs.start_token(i.pid) == i.token]:
-        problems.append("the monitor's end disturbed the service")
-    runtime_stop(rig)
-    left = rig.wait_gone(service, 45)
-    if left:
-        problems.append(f"service left after stop: {left}")
-    return Result(name=f"monitor-{how}-leaves-service-alone", ok=not problems, problems=problems, marks=rig.marks(), note="")
-
 
 SCENARIOS = {
     # foreground `strata serve`
@@ -745,9 +665,6 @@ SCENARIOS = {
     "runtime-owner-killed": lambda rig, v: runtime_case(rig, "runtime-owner-killed", "owner-killed", vram=v),
     "runtime-server-killed": lambda rig, v: runtime_case(rig, "runtime-server-killed", "server-killed", vram=v),
     "runtime-die-with": lambda rig, v: runtime_case(rig, "runtime-die-with", "die-with", vram=v),
-    # the TUI
-    "monitor-quit": lambda rig, v: monitor_case(rig, "quit"),
-    "monitor-killed": lambda rig, v: monitor_case(rig, "kill"),
 }
 POSIX_ONLY = {"serve-sigterm", "serve-sighup", "serve-terminal-closed", "serve-nohup-keeps-serving"}
 WINDOWS_ONLY = {"serve-ctrl-break", "serve-console-close"}

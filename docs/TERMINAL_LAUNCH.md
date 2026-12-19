@@ -1,8 +1,11 @@
 # `strata launch`: set up, serve and watch
 
 This page is for anyone who uses the installed Terminal. One command chooses a model, tunes it, starts serving and
-opens a monitor. It also connects your coding apps. Text previews of the screens are in
-[docs/terminal-previews/](terminal-previews/) (`launch-*.txt`).
+prints the address. It also connects your coding apps.
+
+> **No screens in this fork.** It runs a server and an agent over the network: no screen wizard, no interactive
+> monitor ([LOCAL.md](../LOCAL.md)). The commands with flags below are what to use here: `--yes --no-tui` for a run
+> that needs no answer, `--plan` to see what would happen. `strata launch` with no flags says so and stops.
 
 ## Quick start
 

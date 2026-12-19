@@ -47,7 +47,7 @@ ALLOWED_DEFAULT = [r"^tokenizer\.ggml\.", r"ggml_type_name", r"ggml_hsum8", r"ro
 
 CODE_EXT = {".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh", ".h", ".hpp", ".hh", ".inc", ".inl", ".metal", ".mm", ".py", ".hip", ".cl", ".sh", ".cmake",
             ".bat", ".mjs", ".js", ".ts", ".tsx", ".yml", ".yaml", ".rs"}
-TOP = ("engine", "terminal", "tools", "app", ".github")
+TOP = ("engine", "terminal", "tools", ".github")
 SKIP = ("engine/third_party/", "docs/", "node_modules/", "tools/check_no_ggml.py", "tools/test_check_no_ggml.py", "tools/ggml_similarity.py",
         "tools/no_ggml_allowlist.txt")
 FORBIDDEN_TREES = ("engine/third_party/strata-llama", "engine/third_party/llama.cpp", "terminal/third_party/llama.cpp")

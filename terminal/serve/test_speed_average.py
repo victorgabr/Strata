@@ -119,9 +119,9 @@ class AddedCodeIsDisplayOnly(unittest.TestCase):
     """What the patch added reads numbers the page already has and writes text with textContent: no request, no eval, no markup, no address."""
 
     def test_nothing_but_arithmetic_and_text(self):
-        pieces = [cards_block((WEB / "app.js").read_text(encoding="utf-8")), function_source((WEB / "monitor.js").read_text(encoding="utf-8"), "averageDecodeSpeed"),
-                  (Path(__file__).resolve().parents[1] / "strata_cli" / "overview.py").read_text(encoding="utf-8")]
-        pieces[2] = pieces[2][pieces[2].index("def run_average_speed"):pieces[2].index("def _cards")]
+        # the Terminal Overview half of the patch is not in this fork (LOCAL.md): the web page's two pieces stay
+        pieces = [cards_block((WEB / "app.js").read_text(encoding="utf-8")),
+                  function_source((WEB / "monitor.js").read_text(encoding="utf-8"), "averageDecodeSpeed")]
         forbidden = re.compile(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|eval|Function|import|require|innerHTML|insertAdjacentHTML|document\.write|"
                                r"subprocess|socket|urllib|requests|os\.system|open)\s*\(|https?://|\.src\s*=|new Image")
         for piece in pieces:

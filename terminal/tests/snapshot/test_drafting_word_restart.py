@@ -53,8 +53,6 @@ class AutoStaysAuto(unittest.TestCase):
         for backend, archs in (("cuda", ["sm_120"]), ("hip", ["gfx1201"]), ("metal", []), ("sycl", ["arc_a"])):
             self.assertEqual(drafting.choice_of(None, family="qwen", backend=backend, archs=archs),
                              drafting.choice_of("auto", family="qwen", backend=backend, archs=archs), backend)
-        host = (ROOT.parent / "app" / "host" / "server" / "native-control.mjs").read_text(encoding="utf-8")
-        self.assertIn("drafting:cfg.drafting??'auto'", host, "the app reads a missing word as Auto")
 
     def test_a_first_launch_without_a_word_writes_nothing(self):
         recs = launches(get_machine("nv_resident"), get_set("iq3_s"), [(None, False), (None, False)])
@@ -62,13 +60,13 @@ class AutoStaysAuto(unittest.TestCase):
             self.assertIsNone(rec["config_file"].get("drafting"), "no word, nothing chosen: null is Auto")
         self.assertEqual(argv(recs[1]), argv(recs[0]))
 
-    def test_the_models_screen_choice_still_decides_a_start_without_a_word(self):
-        # the app saves its Drafting choice in the model's installed config; a later `strata launch` with no word runs that choice, as before
-        def models_screen_says_mtp(world):
+    def test_the_installed_config_choice_still_decides_a_start_without_a_word(self):
+        # the settings save a Drafting choice in the model's installed config; a later `strata launch` with no word runs that choice, as before
+        def installed_config_says_mtp(world):
             cfg = json.loads(world.config_path.read_text(encoding="utf-8"))
             cfg["drafting"] = "mtp"
             world.config_path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
-        recs = launches(get_machine("nv_resident"), get_set("iq3_s"), [("auto", False), (None, False)], prepare=models_screen_says_mtp)
+        recs = launches(get_machine("nv_resident"), get_set("iq3_s"), [("auto", False), (None, False)], prepare=installed_config_says_mtp)
         self.assertEqual(recs[0]["config_file"].get("drafting"), "auto", "the word given wins over the installed choice")
         self.assertEqual(recs[1]["config_file"].get("drafting"), "mtp", "no word: the installed config's own choice, not an auto written over it")
 

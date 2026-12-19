@@ -27,23 +27,8 @@ class TheChoiceStaysWithItsFamily(unittest.TestCase):
             for choice in ("auto", "mtp", "dflash2", "off"):
                 self.assertIsNone(modelstate.drafting_for_family(choice, family), (family, choice))
         self.assertEqual(modelstate.drafting_for_family("mtp", None), "mtp", "no family yet: nothing to decide")
-
-    def test_the_model_list_does_it_when_the_person_changes_model(self):
-        from strata_cli.launch.screens import ModelScreen
-        rows = [SimpleNamespace(family=f, model="m", verdict="fits", title=f) for f in ("qwen", "coder", "gyro")]
-        for target, choice, want in (("coder", "off", "off"), ("gyro", "dflash2", "dflash2"), ("qwen", "mtp", "mtp")):      # the Coder keeps it too (it has the Drafting step)
-            s = S.LaunchSettings(family="qwen", model="m", drafting=choice)
-            fake = SimpleNamespace(ctx=SimpleNamespace(settings=s, notes=[], refresh_disk=lambda: None), rows=rows, input_open=lambda: False,
-                                   menu=lambda target=target: SimpleNamespace(current=SimpleNamespace(key=(target, "m"))))
-            ModelScreen.commit(fake)
-            self.assertEqual((s.family, s.drafting), (target, want), (target, choice))
-        # and back to Qwen after the Coder: the Coder has the Drafting step too (owner 2026-12-15), so the choice made stays through both
-        s = S.LaunchSettings(family="qwen", model="m", drafting="mtp")
-        for target in ("coder", "qwen"):
-            fake = SimpleNamespace(ctx=SimpleNamespace(settings=s, notes=[], refresh_disk=lambda: None), rows=rows, input_open=lambda: False,
-                                   menu=lambda target=target: SimpleNamespace(current=SimpleNamespace(key=(target, "m"))))
-            ModelScreen.commit(fake)
-        self.assertEqual(s.drafting, "mtp")
+        self.assertEqual(modelstate.drafting_for_family("mtp", "coder"), "mtp", "the Coder keeps a choice made for it")
+        self.assertEqual(modelstate.drafting_for_family("mtp", "qwen"), "mtp", "and back to Qwen it stays (owner 2026-12-15)")
 
 
 class AQwenLaunchWritesItsDraftingChoice(unittest.TestCase):

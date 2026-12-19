@@ -46,17 +46,6 @@ class NoBrowserByItself(unittest.TestCase):
         self.assertEqual(code, 0, err)
         opened.assert_called_once_with("http://127.0.0.1:8081")
 
-    def test_the_screens_open_a_browser_only_for_open(self):
-        from strata_cli.launch import app as launch_app
-        from tests.terminal.launch_support import HW_12, catalog
-        for flag, calls in ((False, 0), (True, 1)):
-            with mock.patch.object(launch_app.LaunchApp, "run", lambda self, **kw: served()), \
-                    mock.patch.object(launch_app, "run_monitor", lambda info, **kw: 0), mock.patch("webbrowser.open", return_value=True) as opened:
-                with contextlib.redirect_stdout(io.StringIO()):
-                    launch_app.run_tui(S.LaunchSettings(family="qwen", model="Q2_0", context=32768, vision="off"), catalog=catalog(HW_12),
-                                       auto_run=True, open_page=flag)
-            self.assertEqual(opened.call_count, calls, flag)
-
     def test_open_is_in_the_help(self):
         code, out, err = run_cli(["launch", "--help"])
         self.assertIn("--open", out)

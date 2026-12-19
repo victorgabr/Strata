@@ -15,12 +15,53 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-
-from portable_monitor_smoke import _server
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _server() -> tuple[ThreadingHTTPServer, list[str], threading.Event]:
+    """The loopback telemetry fixture: one `/v1/telemetry` answer, everything else refused. (Upstream shares this
+    with the portable monitor bundle's smoke; this fork has no bundle, so the stub lives here.)"""
+    paths: list[str] = []
+    malformed = threading.Event()
+
+    class TelemetryHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            paths.append("GET " + self.path)
+            if self.path != "/v1/telemetry":
+                self.send_error(404)
+                return
+            body = json.dumps({
+                "schema_version": 1, "sampled_at": time.time(),
+                "instance": {"id": "portable-smoke", "state": "ready"},
+                "model": {"id": "portable-smoke-model", "loaded": True},
+                "work": {"active": 0, "queued": 0, "waiting": 0,
+                         "slots_requested": 1, "slots_effective": 1, "groups": 1,
+                         "slots": [{"slot": 0, "state": "idle", "group": 0}]},
+                "topology": {"mode": "single", "selected_devices": []},
+                "rates": {"output_tokens_server_counter": 0},
+                "devices": [], "quality": {"telemetry": "available"},
+            }).encode() if not malformed.is_set() else b"[" * 100000 + b"0" + b"]" * 100000
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _reject(self) -> None:
+            paths.append(self.command + " " + self.path)
+            self.send_error(405)
+
+        do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = do_TRACE = _reject
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", 0), TelemetryHandler), paths, malformed
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:

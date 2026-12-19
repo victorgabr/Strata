@@ -4814,12 +4814,10 @@ MONITOR_REQUIREMENTS = ROOT / "requirements-monitor.txt"
 
 
 def runtime_packages() -> list[str]:
-    """The packages setup installs for a run: the pinned runtime ones, plus the Terminal's screens (textual, which brings rich: `strata launch`
-    and `strata monitor` need them; the packaged Terminal bundles them, a source install gets them here)."""
-    base = requirement_lines() if REQUIREMENTS.exists() else list(PY_PACKAGES)
-    if MONITOR_REQUIREMENTS.exists():
-        base += [r for r in requirement_lines(MONITOR_REQUIREMENTS) if r not in base]
-    return base
+    """The packages setup installs for a run: the pinned runtime ones. Upstream also adds the Terminal's screens here
+    (`requirements-monitor.txt`: textual, which brings rich); this fork carries no screens (LOCAL.md), so the extra is
+    left out and `strata launch`, `strata monitor` and `strata status` take the plain-line path."""
+    return requirement_lines() if REQUIREMENTS.exists() else list(PY_PACKAGES)
 
 
 def _installed(name: str) -> bool:

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../app/host/public/brand/strata-lockup-dark.svg">
-    <img src="../../app/host/public/brand/strata-lockup-light.svg" alt="Strata" width="340">
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/brand/strata-lockup-dark.svg">
+    <img src="../../docs/brand/strata-lockup-light.svg" alt="Strata" width="340">
   </picture>
 </p>
 

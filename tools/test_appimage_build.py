@@ -63,18 +63,17 @@ class Manifest(unittest.TestCase):
         for path in (("node", "archive_sha256"), ("node", "binary_sha256"), ("runtime", "sha256"), ("harness", "archive_sha256"), ("harness", "tree")):
             self.assertRegex(self.m[path[0]][path[1]], r"^[0-9a-f]{64}$", path)
 
-    def test_node_pin_equals_fetch_node(self):
-        t = (ROOT / "app" / "desktop" / "scripts" / "fetch-node.sh").read_text(encoding="utf-8")
-        self.assertIn('linux-x64)    echo "%s"' % self.m["node"]["archive_sha256"], t)
-        self.assertIn('NODE_VERSION="${STRATA_NODE_VERSION:-%s}"' % self.m["node"]["version"], t)
+    def test_the_node_input_is_a_named_linux_archive(self):
+        # the pin it must match lives in the app's scripts, which this fork deleted (LOCAL.md): the manifest's own half stays
         self.assertTrue(self.m["node"]["url"].endswith("node-v%s-linux-x64.tar.gz" % self.m["node"]["version"]))
+        self.assertRegex(self.m["node"]["version"], r"^\d+\.\d+\.\d+$")
 
     def test_rust_is_pinned(self):
         self.assertRegex(self.m["rust"]["toolchain"], r"^\d+\.\d+\.\d+$")
 
-    def test_harness_pin_commit(self):
-        pin = json.loads((ROOT / "app" / "desktop" / "harness-pin.json").read_text(encoding="utf-8"))
-        self.assertEqual(self.m["harness"]["pin_commit"], pin["commit"])
+    def test_the_harness_input_names_its_pin_commit(self):
+        # the pin file itself is the app's, deleted in this fork (LOCAL.md): the manifest must still name a commit
+        self.assertRegex(self.m["harness"]["pin_commit"], r"^[0-9a-f]{40}$")
 
     def test_every_input_without_url_is_uploaded_by_the_driver(self):
         drv = (KIT / "drive_builder.py").read_text(encoding="utf-8")

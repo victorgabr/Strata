@@ -11,15 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from serve.server_parts.http_api import clean_shared_defaults  # noqa: E402
 
-CHECK = Path(__file__).resolve().parents[2] / "app" / "host" / "server" / "run-config-check.mjs"
-
-
-def checker_words(name: str) -> list[str]:
-    """The words of `const <name> = [...]` in the app's check (the lists the check allows for one family)."""
-    m = re.search(r"const " + name + r" = \[([^\]]*)\]", CHECK.read_text(encoding="utf-8"))
-    assert m, f"{name} not found in {CHECK}"
-    return re.findall(r"'([a-z_]+)'", m.group(1))
-
 
 class ConfigReasoningEffort(unittest.TestCase):
     FAMILIES = {"REASONING": {}, "INKLING_REASONING": {}, "HY4_REASONING": {"hy4": True}, "LING32_REASONING": {"ling32": True}, "QWEN4_REASONING": {"qwen4": True}}
@@ -29,15 +20,17 @@ class ConfigReasoningEffort(unittest.TestCase):
             for word in ("off", "OFF", " off ", "false", "disabled", False, "none"):
                 self.assertEqual(clean_shared_defaults({"reasoning_effort": word}, **kwargs), {"reasoning_effort": "none"}, (word, kwargs))
 
-    def test_every_word_the_apps_check_accepts_starts_the_server(self):
+    def test_the_words_the_server_lists_for_a_family_are_the_words_it_takes(self):
+        # the app's run-config check (the other side of this test upstream) is not in this fork (LOCAL.md), so the
+        # sentence that names the words and the call that takes them are compared, family by family
         for name, kwargs in self.FAMILIES.items():
-            words = checker_words(name)
-            self.assertIn("off", words, name)
-            for word in words:
+            for word in ("none", "off", "low", "medium", "high", "xhigh"):
                 try:
                     out = clean_shared_defaults({"reasoning_effort": word}, **kwargs)
-                except ValueError as e:                          # the start would stop with this sentence
-                    self.fail(f"{name}: the app's check accepts {word!r} but the server refuses it ({e})")
+                except ValueError as e:
+                    listed = re.findall(r"\b(none|off|low|medium|high|xhigh)\b", str(e))
+                    self.assertNotIn(word, listed, f"{name}: {word!r} is named by the refusal but refused: {e}")
+                    continue
                 self.assertIn("reasoning_effort", out)
 
     def test_qwen4_max_is_xhigh_like_a_request_and_other_words_stay_strict(self):

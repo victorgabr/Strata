@@ -757,17 +757,6 @@ def _stop_all(name: str | None) -> int:
     return 1 if failed else 0                                # any failed stop is a nonzero exit, also when another one succeeded
 
 
-def no_screens_words(platform: str | None = None) -> str:
-    """The sentence for a window that cannot show the screens, in the words of the computer's own system (Git Bash is Windows-only)."""
-    platform = platform or ("win32" if os.environ.get("MSYSTEM") else sys.platform)      # (Git Bash and mintty set MSYSTEM: Windows)
-    if platform.startswith("win"):
-        return ("This window cannot show Strata's screens (Git Bash and similar windows do not pass the keyboard through). "
-                "For the screens, open Windows Terminal, PowerShell or cmd, or run `winpty strata launch`. Going on with plain questions.")
-    app = "the Terminal app (or iTerm)" if platform == "darwin" else "a normal terminal window"
-    return ("This window cannot show Strata's screens (it does not pass the keyboard through, as a script or an editor panel does not). "
-            f"For the screens, open {app} and run `strata launch` there. Going on with plain questions.")
-
-
 def _can_ask() -> bool:
     """A person may be typing although the streams are not a terminal (Git Bash, mintty): a normal Windows or Linux terminal session says so
     through the environment. A pipe from a script or CI does not."""
@@ -832,13 +821,6 @@ def open_page(url: str) -> bool:
         return False
 
 
-def _screens_missing() -> str | None:
-    """The Python package the screens need that this install lacks ("rich" / "textual"), None when both are there.  A source install made before
-    setup installed them has neither: `strata launch` then goes on in plain lines instead of stopping with a traceback."""
-    import importlib.util
-    return next((m for m in ("rich", "textual") if importlib.util.find_spec(m) is None), None)
-
-
 def keep_drafter_choices(a) -> bool:
     """`strata launch --preset NAME --loop off` (or --mtp / --drafting) on a Qwen4 preset: the choice is kept in the preset.  Flags next to --preset change this start only, but the Loop and the draft layer are
     written into the model's run config (their keys), so a preset that went on saying `loop on` brought an Off back at the next start from it (Docker: `docker exec ... launch --loop off`, then `docker restart`,
@@ -870,19 +852,6 @@ def final_hint_lines(s, preset_saved: bool) -> list[str]:
         return [f"  Connect an app:  strata connect opencode      Stop:  strata launch --stop --preset \"{s.name}\""]
     return ["  Connect an app:  strata connect opencode      Stop:  strata launch --stop",
             "  To keep these settings for next time, add --save-preset NAME."]
-
-
-def _tui(run, *args, **kw) -> int:
-    """Open the screens. An error of the screens themselves ends with a plain sentence and a non-zero exit code, never a traceback and exit 0
-    (tester report T02)."""
-    try:
-        return int(run(*args, **kw) or 0)
-    except KeyboardInterrupt:
-        raise
-    except Exception as e:                                   # noqa: BLE001
-        print(f"strata: The launch screens stopped because of an unexpected problem ({type(e).__name__}: {e}), and nothing was started. "
-              "Run the same command with --no-tui to see the steps as plain lines.", file=sys.stderr)
-        return 1
 
 
 def running_launches() -> list[dict]:
@@ -1084,27 +1053,16 @@ def run_launch(a: argparse.Namespace) -> int:
             _interrupted_move_notice()
         have_choices = bool(a.preset or a.family or a.model or a.model_path or a.context or a.vision or a.parallel or a.access or a.tune or a.drafting or a.draft_vocab or
                             getattr(a, "split_engine", None))
-        interactive = sys.stdin.isatty() and sys.stdout.isatty() and not a.no_tui and not machine and not a.plan
+        # this fork carries no launch screens: the Terminal UI is not installed here (LOCAL.md), so every start takes
+        # the plain-line path that `--no-tui`, `--plan` and an install without `textual` already took upstream.
+        interactive = False
         plain_questions = False
-        no_screens_package = None
-        if interactive and _screens_missing():
-            no_screens_package = _screens_missing()
-            interactive = False
-            _say(f"The screens need a Python package this install does not have yet ({no_screens_package}), so Strata goes on in plain lines. "
-                 "Run setup again (START-HERE / ./setup.sh) to get the screens.")
         if not have_choices and not interactive and not a.plan:
             if machine or a.no_tui or catalog is None or not _can_ask():     # --no-tui never asks (round 8, M)
-                return fail("`strata launch` with no choices opens screens, and this is not a terminal (or --no-tui was given). Name what to start: --preset NAME, or --model NAME "
+                return fail("`strata launch` with no choices has to ask what to start, and this is not a terminal (or --no-tui was given). Name what to start: --preset NAME, or --model NAME "
                             "(strata launch --help has examples; --plan shows what would happen without changing anything).", 2)
-            # Git Bash, mintty and some editor panels cannot show the screens although a person is typing: go on in plain lines, and ask first
+            # this fork has no screens to open even where a person is typing: it asks in plain lines instead
             plain_questions = True
-            if no_screens_package is None:
-                _say(no_screens_words())
-        if interactive and not have_choices:
-            if catalog is None:
-                return fail("This Terminal does not carry the model list, so the screens cannot open. Install it again with the one-line installer.", 5)
-            from strata_cli.launch import app
-            return _tui(app.run_tui, None, catalog=catalog, feed=a.feed, open_page=bool(a.open), restart=bool(getattr(a, "restart", False)))
         if catalog is None:
             return fail("This Terminal does not carry the model list. Install it again with the one-line installer.", 5)
         if getattr(a, "retune", False) and s.tune == "skip":
@@ -1181,10 +1139,6 @@ def run_launch(a: argparse.Namespace) -> int:
             if answer not in ("", "y", "yes"):
                 _say("Nothing was changed.")
                 return 0
-        if interactive and have_choices:
-            from strata_cli.launch import app
-            return _tui(app.run_tui, s, catalog=catalog, feed=a.feed, auto_run=True, save=bool(a.save_preset), open_page=bool(a.open),
-                         move_data=move_data, retune=bool(getattr(a, "retune", False)), restart=bool(getattr(a, "restart", False)))
         try:
             result = runner.run()
         except LaunchError as e:

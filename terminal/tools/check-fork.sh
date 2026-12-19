@@ -7,10 +7,10 @@
 # does the Terminal still plan and start a server here, does the engine stay built here (not fetched),
 # does the Control plane still work, does the server still answer.
 #
-# This runs those parts: 1,021 collected cases plus the server suite (`py-serve`, 2,844 cases), no screen
-# tests, no compiles.
-# It is not a replacement for `python tools/check`: a `textual` screen or a hardware table can still be
-# broken here. Run the whole check before you merge, and this one to know that the PC you use is fine.
+# This runs those parts: the Terminal's plan/feed/pin paths, the Control plane and the server suite; no engine
+# compiles. This fork has no screens (LOCAL.md), so there is nothing here to skip: what is left is what this PC uses.
+# It is not a replacement for `python tools/check`: a hardware table or an engine build can still be broken
+# here. Run the whole check before you merge, and this one to know that the PC you use is fine.
 #
 #   sh terminal/tools/check-fork.sh            the checks
 #   sh terminal/tools/check-fork.sh -k engine  pass -k/-m filters straight to pytest
@@ -26,16 +26,14 @@ start=$(date +%s)
 say() { printf '\n== %s\n' "$1"; }
 run() { label=$1; shift; say "$label"; if "$@"; then echo "ok"; else echo "FAILED: $label"; fails=$((fails + 1)); fi; }
 
-# 1. The fork's own rules: build-and-pin, and no engine from the feed.
+# 1. The fork's own rules: build-and-pin, no engine from the feed, and nothing screens-coupled left by a sync.
 run "this fork's own tests" \
-    "$PY" -m pytest -q -p no:cacheprovider tests/terminal/test_q4_programs.py
+    "$PY" -m pytest -q -p no:cacheprovider tests/terminal/test_q4_programs.py \
+        tests/terminal/test_fork_no_ui_tests.py
 
-# 2. What setup and `strata launch` decide: shapes, families, fit, feeds, pins, the guard. The screen tests
-# are left out on purpose: about 2 s a case, and this box's `textual` fails some of them whatever the tree
-# holds (a clean upstream tree fails the same 8).
-SCREEN='tui|qatui|screen'
+# 2. What setup and `strata launch` decide: shapes, families, fit, feeds, pins, the guard.
 PLAN=$(ls tests/terminal/test_launch*.py tests/terminal/test_install*.py tests/terminal/test_feed*.py \
-          tests/terminal/test_engine*.py 2>/dev/null | grep -viE "$SCREEN")
+          tests/terminal/test_engine*.py 2>/dev/null)
 run "setup, plan, shapes, feed, engine component" \
     "$PY" -m pytest -q -p no:cacheprovider $PLAN \
         tests/terminal/test_shape_engine.py tests/terminal/test_make_guard.py \
@@ -43,7 +41,7 @@ run "setup, plan, shapes, feed, engine component" \
         tests/terminal/test_q4_programs.py $FILTERS
 
 # 3. The Control plane and the running server: what an agent talks to.
-CONTROL=$(ls tests/terminal/test_control*.py tests/terminal/test_procs.py 2>/dev/null | grep -viE "$SCREEN")
+CONTROL=$(ls tests/terminal/test_control*.py tests/terminal/test_procs.py 2>/dev/null)
 run "Control plane, lifecycle, processes" \
     "$PY" -m pytest -q -p no:cacheprovider $CONTROL tests/terminal/test_runtime.py \
         tests/terminal/test_lifecycle_matrix.py tests/terminal/test_bench_stop.py $FILTERS

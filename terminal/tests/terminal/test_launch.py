@@ -1139,15 +1139,6 @@ class FlagsCommand(unittest.TestCase):
         self.assertIn("not a terminal", err)
         self.assertIn("--preset NAME", err)
 
-    def test_git_bash_without_a_tty_goes_on_in_plain_questions(self):
-        fake = Result("launch-x", ["http://127.0.0.1:8080"], None, None, [], "/x")
-        with mock.patch.dict(os.environ, GIT_BASH_ENV), mock.patch("builtins.input", return_value="y"),                 mock.patch.object(Runner, "run", return_value=fake) as run:
-            code, out, err = run_cli(["launch"])
-        self.assertEqual(code, 0, err)
-        run.assert_called_once()
-        self.assertIn("cannot show Strata's screens", out + err)
-        self.assertIn("winpty strata launch", out + err)
-
     def test_git_bash_answering_no_changes_nothing(self):
         with mock.patch.dict(os.environ, GIT_BASH_ENV), mock.patch("builtins.input", return_value="n"),                 mock.patch.object(Runner, "run", side_effect=AssertionError("must not run")):
             code, out, err = run_cli(["launch"])
@@ -1211,11 +1202,6 @@ class FlagsCommand(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Nothing was changed.", out)
         self.assertEqual(store.list_presets(), [])
-
-    def test_the_access_help_names_the_flags_for_showing_and_setting_a_key(self):             # #3713 #3951
-        from strata_cli.launch import screens
-        self.assertIn("strata launch --show-key", screens.AccessScreen.help_text)
-        self.assertIn("--api-key YOUR-KEY", screens.AccessScreen.help_text)
 
     def test_the_summary_says_where_the_engine_log_is(self):                                  # #3656
         import tempfile
