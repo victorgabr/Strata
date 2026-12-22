@@ -22,7 +22,7 @@ Aliases live in `.git/config`, which is this checkout's settings, not a file in 
 exist only inside this checkout (git ignores them in another clone), and a fresh clone starts without
 them. Set them again there, or use the plain commands under this heading:
 
-    git config alias.sync '!f() { before=$(git rev-parse HEAD); git fetch upstream --prune && git merge upstream/main && git push origin; after=$(git rev-parse HEAD); if [ "$before" != "$after" ] && git diff --name-only "$before" "$after" | grep -q "^engine/"; then echo "engine/ changed: rebuilding every engine from source"; sh terminal/build-q4lite-local.sh --all; else echo "engine/ unchanged: the installed engines are still the ones built from this checkout"; fi; }; f'
+    git config alias.sync '!f() { before=$(git rev-parse HEAD); git fetch upstream --prune && git merge upstream/main && git push origin && git push origin --tags; after=$(git rev-parse HEAD); if [ "$before" != "$after" ] && git diff --name-only "$before" "$after" | grep -q "^engine/"; then echo "engine/ changed: rebuilding every engine from source"; sh terminal/build-q4lite-local.sh --all; else echo "engine/ unchanged: the installed engines are still the ones built from this checkout"; fi; }; f'
     git config alias.buildall '!sh terminal/build-q4lite-local.sh --all'
     git config alias.q4  '!sh terminal/build-q4lite-local.sh'
     git config alias.q4check '!sh terminal/build-q4lite-local.sh --status'
@@ -43,14 +43,24 @@ Tags ride along with every push, and a fetch takes every upstream tag:
 
 Not `git config --add remote.origin.push ...`: a push refspec on the remote replaces the branch push,
 so `git push origin` carries tags only and never updates `main` — it answers "Everything up-to-date"
-while the fork falls behind, which is what happened here on 2026-12-09. `tagOpt --tags` on the remote
-adds the tags to the normal branch push instead.
+while the fork falls behind, which is what happened here on 2026-12-09.
 
-93 tags were mirrored on 2026-12-08 and the tag sets are identical to upstream. GitHub's "Sync fork"
-button copies no tags; the push above is what keeps them on the fork. If upstream retires a tag:
-`git push --prune origin`. After any sync, prove the fork really got the commits:
+`tagOpt --tags` does not do what it was trusted to do (measured 2026-12-21, git 2.55): with
+`remote.origin.tagOpt=--tags` set, `git push origin` printed "Everything up-to-date" and left a tag
+created minutes earlier off the fork; `git push origin --tags` pushed it, and after the v0.2.37 sync the
+fork was missing 9 tags (`v0.2.30` .. `v0.2.37`, `main-v0.2.29`) that `git push origin` had just
+"updated". So the push is two commands, and the alias below now carries both:
+
+    git push origin && git push origin --tags
+
+93 tags were mirrored on 2026-12-08; upstream has 102 (unpeeled) on 2026-12-21 and the fork now has the
+same set. GitHub's "Sync fork" button copies no tags; the push above is what keeps them on the fork. If
+upstream retires a tag: `git push --prune origin`. After any sync, prove the fork really got the commits
+and the tags:
 
     git rev-list --count origin/main..HEAD      # 0
+    comm -13 <(git ls-remote --tags origin | sed 's|.*refs/tags/||' | grep -v '\^{}' | sort) \
+             <(git tag | sort)                  # empty
 
 ## The Qwen4-35B-A3B engine: built here, never downloaded
 
@@ -284,8 +294,8 @@ See what a run would pick, without downloading anything:
 What to expect:
 
     $ git q4check
-    pinned: 0.1.83-linux-x86_64-cuda-local
-    setup and `strata launch` will use: 0.1.83  .../shapes/q4_lite/engine/0.1.83-linux-x86_64-cuda-local/strata
+    pinned: 0.1.89-linux-x86_64-cuda-local
+    setup and `strata launch` will use: 0.1.89  .../shapes/q4_lite/engine/0.1.89-linux-x86_64-cuda-local/strata
 
     $ sh terminal/bin/strata launch --plan --family qwen4-35b-a3b --model UD-IQ4_XS
       download  About 0.9 GB to download: the picture reader (0.9 GB). ...
