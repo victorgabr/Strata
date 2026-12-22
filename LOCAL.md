@@ -390,8 +390,18 @@ from the same build.
   tmpfs on this PC, where `DirectFile` cannot open with `O_DIRECT` (errno 22, measured). Measured
   2026-12-18: the same source with the temp file on the ext4 disk passes ("passed queued reads, short
   EOF, wake, close drain, reopen"), and `DirectFile` reads 4096 bytes fine there. So it is the machine's
-  `/tmp`, not the code: the other 219 CPU tests pass. Fixing it for real means the test honouring
+  `/tmp`, not the code. Fixing it for real means the test honouring
   `TMPDIR`, which is upstream's file to change.
+- `cmake-cpu` brings a second red from v0.2.37: `arch_defaults_test` fails two checks —
+  `FAIL line 553: std::getenv("STRATA_PF_FUSED") == nullptr` and the same at line 555. The engine's gfx12
+  table sets that switch (`engine/include/strata/core/gfx12_extra.hpp:71`, `{"STRATA_PF_FUSED", "1"}` inside
+  `gfx12_value_changing_env`), while the test's block at `engine/src/core/arch_defaults_test.cpp:546-555`
+  applies `gfx1201` (discrete) and `gfx1152` (integrated) and still expects nothing. It is not this PC and
+  not this fork: the test binary fails the same two lines with an empty environment (`env -i`), and the same
+  two tests fail in a clean worktree of `upstream/main` (`99% tests passed, 2 tests failed out of 280`,
+  `168 - arch_defaults_test (Failed)`, `262 - direct_file_async_test (Failed)`). The preset went from 220
+  tests at v0.2.33 to 280 at v0.2.37; the CPU build itself compiles clean here, and this fork's CUDA builds
+  (the two geometries of `git buildall`) are the ones this PC runs.
 
 ## What this fork changes in tracked files
 
@@ -445,6 +455,9 @@ merge of 924 upstream commits) on the same box:
                                       while docs/data/release.json said v0.2.37; `capability_table.py --check`
                                       answers `capability table: ok` once it is regenerated)
     snapshot     63 cases      5m01s   the two entry points, goldens unchanged from upstream's
+    cmake-cpu   220 tests       -     219 pass, 1 failed: `/tmp` being tmpfs (above; measured 2026-12-18)
+              280 tests     4m13s   2 failed out of 280 (5 skipped): that one, and upstream's own
+                                      `arch_defaults_test` (above); the step includes configure and build
 
 `py-serve` has the shortest ceiling of the long steps in `tools/check` (1800 s, `TIMEOUTS` in that file).
 At v0.2.37 it never reached the ceiling at all: the suite stopped at about 94% of its cases with no
