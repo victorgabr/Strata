@@ -343,8 +343,18 @@ from the same build.
 - `docs` and `py-tools` report one red line, "bench results index": `tools/bench_results_index.py --check`
   counts the result folders under `docs/bench-results/`, and this checkout keeps ten of its own TITAN RTX
   runs there that git does not track (measured 2026-12-18: 193 folders counted against the tracked 183).
-  It is not a merge break; upstream's tree is green. Do not "fix" it by regenerating the index — that
-  would commit local figures.
+  At v0.2.37 the count here is 194 folders and 2,633 files against the committed index's 183 and 2,610: ten
+  are this PC's untracked runs, and one is upstream's own — its committed index was already behind its own
+  tree before anything of this fork was added (same check in a clean `upstream/main` worktree:
+  `FAIL docs/bench-results/README.md is out of date`, 183 against 184). Do not "fix" it by regenerating the
+  index — that would commit local figures.
+- `py-tools` carries one more red line at v0.2.37, also upstream's: `tools/test_check_links.py` runs the link
+  checker with `--anchors`, and `docs/AMD_HIP.md:39` points at `#community-and-older-card-notes`, which is
+  no heading of that page (its headings are `## Community-validated cards` at line 542 and
+  `### Community-made AMD changes` at line 892). `docs/AMD_HIP.md` is byte-identical to upstream's
+  (`git diff upstream/main -- docs/AMD_HIP.md` is empty) and the same test fails in a clean
+  `upstream/main` worktree. The `docs` step does not see it: its link line runs `check_links.py` without
+  `--anchors`, so the page is green there and red only in `py-tools`.
 - A sync restored a screen or app file: `sh terminal/tools/fork-strip-ui.sh --check` names it. The screen
   tests are gone from this fork, so upstream's `textual` failures on this box's Python (measured 2026-12-17
   on a clean `v0.2.33` worktree: 6488 passed, 8 failed) are no longer anyone's problem here.
@@ -427,6 +437,8 @@ merge of 924 upstream commits) on the same box:
                                       94% (the two paragraphs below), until the fork fixed the fake's lock
                21m50s             1 step passed, after that line (the suite fits its 1800 s again)
     py-tools   2,923 cases   11m23s   2,890 passed, 32 skipped, 1 failed: the bench-results index (above)
+              2,993 cases   10m55s   2,961 passed, 30 skipped, 2 failed: the index again, and upstream's
+                                      dead anchor in docs/AMD_HIP.md (both above; 1,403 subtests passed)
     docs       7 lines        0m12s   6 pass, the same bench-results index line
                7 lines        0m14s   6 pass: the same bench-results index line, after `capability_table.py
                                       --write` (upstream's committed docs/CAPABILITIES.md still said v0.2.36
