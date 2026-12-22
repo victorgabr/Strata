@@ -95,7 +95,9 @@ for path in $PATHS; do
     [ -e "$path" ] || continue
     found=$((found + 1))
     if [ "$CHECK" -eq 1 ]; then echo "back from upstream: $path"; continue; fi
-    git rm -r -q --ignore-unmatch "$path"
+    # -f: a sync also brings files upstream CREATED under a deleted path (24 under app/ on 2026-12-21);
+    # those are staged as new additions, and `git rm` refuses a staged file without it.
+    git rm -r -q -f --ignore-unmatch "$path"
     echo "removed: $path"
 done
 
@@ -130,6 +132,11 @@ if [ "$found" -gt 0 ]; then
   .github/workflows/check.yml, snapshot.yml          no host jobs, no Node setup
   terminal/tests/snapshot/{matrix,driver,test_config_snapshot,report}.py and README.md   two entry points: setup, launch
   terminal/data/settings-register.json     committed with the regenerated file
+  terminal/data/settings-register.json     its hand-kept `launch_settings` rows are kept as they are in the
+                                           file, so a row upstream added for the app host (`"where": {"app/host/..."}`)
+                                         stays and turns `python tools/settings_register.py --check` red: run that
+                                         check after the regeneration and drop the app row (`where` files are read
+                                         and must hold the cited text)
   terminal/tests/terminal/*                a test that imports a deleted module or reads a file under app/ is
                                            deleted or patched here; `pytest tests/terminal/test_fork_no_ui_tests.py`
                                            names every one of them after a sync
