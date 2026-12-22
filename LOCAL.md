@@ -353,6 +353,29 @@ from the same build.
   takes the first root that already holds the default mount, so it answers `../Strata-data/...` while the test
   expects the folder above the checkout. Measured 2026-12-18: the same file passes 5/5 in a clean worktree of the
   same engine (`/tmp/v0233`, no sibling). It is this folder, not the code; nothing here reads it wrongly.
+- v0.2.37 adds two red `py-tests` lines that are upstream's, not this fork's: both fail the same way in a
+  clean worktree of `upstream/main` (`git worktree add --detach /tmp/up0237 upstream/main`, 2026-12-21,
+  no fork file present; 2 failed, 56 passed there).
+  - `tests/terminal/test_no_debugger_children.py::EverySpawnSiteIsListed` — `{'serve/telemetry.py': 4,
+    'setup.py': 22} != {}`. Its hand-kept list says 3 and 21. Counting with the test's own AST walk over
+    each release's own sources: `v0.2.32`..`v0.2.36` are 21 and 3, `v0.2.37` is 22 and 4 — the release added
+    the sites and left its own list behind. Both new sites are safe to list: `setup.py:9453`
+    (`refresh_untouched_config`) re-runs setup itself (`sys.executable setup.py --setup --yes --no-start ...`)
+    and inherits the variable, because setup's `main()` calls `quiet_crash_env()` for its own process
+    (setup.py:16581-16583); `serve/telemetry.py:1877` (`_windows_hip_device_names`, Windows only) runs
+    `python -c` over `amdhip64.dll` through ctypes and starts nothing of Strata's. Nothing is patched here
+    (the rule at the top of `AGENTS.md`): the counts stay upstream's to correct, and `py-tests` stays red on
+    these two lines until it does.
+  - `tests/terminal/test_qwen4_route_move.py::TheMove::test_pictures_stay_on_with_the_reader_of_the_engine_and_the_1024_budget`
+    — the fixture hands the move `vram_gib=12.0`, and v0.2.37's own card rule (#10504:
+    `qwen4_family.main_reader_kind` → `vision_reader.default_mode`, `GPU_MIN_VRAM_GB = 23.0` in
+    `strata_control/vision_reader.py:38`) answers `cpu` under 23 GB, so the moved config writes
+    `"gpu": false` and the case still asserts `True`. It is not this PC's card: the figure is an argument,
+    so the case is red everywhere.
+  The same worktree hangs in the serve suite where this fork used to: `serve/test_vision_workdir.py:111`
+  stops at the same `serve/server.py:3835` / `serve/server.py:4051` pair (dump after 60 s), so upstream's
+  own `py-serve` cannot finish either. The fork's one line there (the fake reader's `RLock`) is the only
+  reason the step is green here.
 - `cmake-cpu` reports one red test, `direct_file_async_test`: it writes its file to `/tmp`, and `/tmp` is
   tmpfs on this PC, where `DirectFile` cannot open with `O_DIRECT` (errno 22, measured). Measured
   2026-12-18: the same source with the temp file on the ext4 disk passes ("passed queued reads, short
@@ -397,9 +420,12 @@ wait for. Measured 2026-12-18 on the TITAN RTX box at v0.2.33, then again on 202
 merge of 924 upstream commits) on the same box:
 
     py-tests   5,946 cases   22m12s   5,874 passed, 70 skipped, 2 failed (the `../Strata-data` line above)
+               36m26s             4 failed: the same two lines, plus upstream's own two from v0.2.37
+                                      (the second bullet of "When something is wrong")
     py-serve   2,862 cases   20m00s   2,843 passed, 19 skipped, 0 failed
              3,317 cases   30m03s   3,293 passed, 24 skipped, 0 failed, the step FAILED: the suite hung at
                                       94% (the two paragraphs below), until the fork fixed the fake's lock
+               21m50s             1 step passed, after that line (the suite fits its 1800 s again)
     py-tools   2,923 cases   11m23s   2,890 passed, 32 skipped, 1 failed: the bench-results index (above)
     docs       7 lines        0m12s   6 pass, the same bench-results index line
                7 lines        0m14s   6 pass: the same bench-results index line, after `capability_table.py
