@@ -345,6 +345,7 @@ from the same build.
     AGENTS.md                                      the rule below              keep: this fork's rule
     LOCAL.md                                       these notes                 keep: this fork's notes
     engine/cmake/strata_gpu_engine.cmake           the link fix above          keep: needed to build
+    engine/src/kernels/cuda/qsa_decode_attn.cu     the pre75 probe's args      keep: nvcc 13.3 needs them
     terminal/build-q4lite-local.sh                 build, install, pin         keep: how the engine is built here
     terminal/strata_control/fork_engine_source.py  the fork's own rule         keep: nothing to resolve, no upstream file
     terminal/strata_control/updater.py             the guard in `_download`    keep: where an engine download would start

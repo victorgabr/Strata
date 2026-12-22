@@ -2923,8 +2923,11 @@ bool attn_pf_dev() {   // the current card runs the STRATA_ATTN_PF kernels: a CU
         cudaFuncAttributes fa{};
         const bool ok = cudaDeviceGetAttribute(&ma, cudaDevAttrComputeCapabilityMajor, d) == cudaSuccess &&
                         cudaDeviceGetAttribute(&mi, cudaDevAttrComputeCapabilityMinor, d) == cudaSuccess && ma == 8 && mi == 6 &&
-                        cudaFuncGetAttributes(&fa, (const void*) attn_chunk_kernel_pre75<1, 8, false, 16>) == cudaSuccess &&
+                        cudaFuncGetAttributes(&fa, (const void*) attn_chunk_kernel_pre75<1, 8, false, false, 16>) == cudaSuccess &&
                         fa.ptxVersion == 86;   // (a compute_80 PTX JIT reads binaryVersion 86, with the empty body)
+                        // this fork compiles the q4_lite engine from source: the `false,` (SWAP_XZ) is added here because nvcc 13.3
+                        // refuses `16` for that bool parameter (CUDA 12 took it as a conversion); the probe now names the same
+                        // instantiation the STRATA_ATTN_PF launch below uses, which is the kernel it means to inspect.
         if (!ok) (void) cudaGetLastError();
         return ok;
     });
