@@ -104,11 +104,31 @@ family engine. `git q4check` lists both engines, the pin of each, and what is in
 same version replaces the local package (a downloaded package is never deleted). This model does not need
 it — it is there so that one command after a sync leaves no engine downloaded at all.
 
+## A new shape needs a build here, not a download
+
+The refusal is a rule, not a list: `fork_engine_source.refuses()` says yes for anything
+`shape_engine.shape_of_component()` recognises, so every shape's engine feed entry is closed here without
+editing the fork. What that means for a shape `build-q4lite-local.sh --all` does not compile is that the model
+is offered and then stopped with the build line, never downloaded.
+
+v0.2.37 brings one such shape: NemoChonk (`terminal/strata_control/nemochonk_family.py`, shape `nemochonk`,
+component `strata-nemochonk`, program `strata-nemochonk`). Its engine is in the tree
+(`engine/src/nemochonk`, CMake target `strata-nemochonk`) but behind `-DSTRATA_BUILD_NEMOCHONK=ON`, which is
+OFF in the root build, so neither of this PC's two builds compiles it. Its own CUDA list names `sm_75`, so the
+TITAN RTX is not the obstacle; a third build folder, a `shape:nemochonk` local package and its pin would be.
+Serving it also needs `STRATA_NEMOCHONK_BACKENDS=cuda`: `nemochonk_family.engine_offered()` asks the loaded feed
+for a `strata-nemochonk` row of this platform and backend, and the row is worth nothing here because the
+download of it is refused. Not measured: no NemoChonk run on this PC.
+
+`q4_mid`, `q4_big` and `q4_deep` geometry headers exist under `engine/include/strata/core/geometries/`, and
+`shape_engine.SHAPE_RE` names `q4_mid` as an example, but no Control family or feed model uses them in v0.2.37,
+so there is nothing extra to build for them yet.
+
 ## No screens, no desktop app
 
 This PC runs `sh setup.py --host ...` once and answers agents over the network: the server's OpenAI- and
 Anthropic-compatible API, its web page, and the Terminal's commands with flags. It has no screen wizard, no
-interactive monitor and no desktop app, so those parts of upstream are deleted in this fork (v0.2.33 base):
+interactive monitor and no desktop app, so those parts of upstream are deleted in this fork (v0.2.37 base):
 
     app/                                              the desktop app and its Node host (1,519 files)
     terminal/strata_cli/launch/{screens,app,widgets,monitor_ext}.py
@@ -140,14 +160,22 @@ Files that stay were edited, not deleted:
   golden files were regenerated with `STRATA_SNAPSHOT_UPDATE=1`: 5,328 lines removed and none added, so the
   `launch` and `setup` records are byte-identical to upstream's.
 - `terminal/data/settings-register.json` was regenerated: `LAUNCH_PATHS` in `tools/settings_register.py` has no
-  `app/host/server`, and the two hand-written entries that cited the host's `.mjs`/`.ts` files now cite
+  `app/host/server`, and the hand-kept entries that cited the host's `.mjs`/`.ts` files now cite
   `terminal/strata_control/qwen4_family.py` and `ling32_fit.py`. The logo moved from
   `app/host/public/brand/` to `docs/brand/` so `README.md` and `docs/MEDIA_KIT.md` still resolve.
+  The `launch_settings` rows of that file are hand-kept (the generator copies them, it never scans them), so a
+  row upstream adds for the app host survives a regeneration and turns
+  `python tools/settings_register.py --check` red — every `where` file is opened and must contain the cited
+  text. Run that check after every sync and drop the `app/...` row: on 2026-12-21 that was
+  `--expert-skip LEVEL` citing `app/host/server/ling32.mjs`.
 
-A sync brings a deleted file back whenever upstream edited it. See what came back, then strip it again:
+A sync brings a deleted file back whenever upstream edited it, and it also brings files upstream CREATED under a
+deleted path — those merge in with no conflict at all (24 under `app/` on 2026-12-21), and `git rm` refuses a
+staged new file, which is why the script now passes `-f`. See what came back, then strip it again:
 
     sh terminal/tools/fork-strip-ui.sh --check     what is there now
     sh terminal/tools/fork-strip-ui.sh             remove it, regenerate the register and the goldens
+    python tools/settings_register.py --check      the register's hand-kept rows still name only files here
 
 The paths it works from are in that script, and it prints the handful of in-file edits to re-check by hand —
 a merge keeps those lines on their own unless it stopped in exactly those lines.
@@ -224,11 +252,16 @@ picture reader (`mmproj…gguf`) — model data, not an engine.
 Unsloth GGUF tiers (`UD-*`, `q2_0` .. `q8_0`). A `.strata` tier (`Compact`, `Balanced`, `Ultra`) goes
 through the component instead, and since v0.2.33 that costs nothing here: the owner's one-engine
 decision (2026-12-14) runs every `.strata` tier on the q4_lite `strata` on CUDA, SYCL and Metal, whose
-package holds `strata` alone (`qwen4_family.PACKAGE_PROGRAMS`; `qwen4_on_main_enabled` is true for
-every tier where there is no `strata-q4-lite`). The standalone host `strata-q4-lite`
-(`engine/src/q4lite/CMakeLists.txt`, `shape_engine.EXTRA_PROGRAMS`) is packaged only for AMD/HIP
-(`("strata", "strata-q4-lite")`), so this fork builds nothing extra for the `.strata` tiers: the pinned
-local `strata` is the engine those tiers run on. Measured on the TITAN RTX on 2026-12-17 with the
+package holds `strata` alone (`qwen4_family.PACKAGE_PROGRAMS`). Since v0.2.34 (2026-12-16) the same is
+true of AMD and of every other Qwen4 case: the standalone host `strata-q4-lite` is in no package on any
+backend (`qwen4_family.Q4LITE_BACKENDS = ()`, `tools/packaging/package_engine.py`
+`Q4LITE_PACKAGE_BACKENDS = ()`, and a q4_lite package that carries it is refused);
+`shape_engine.EXTRA_PROGRAMS` keeps the name only so an older installed package still resolves. So this
+fork builds nothing extra for the `.strata` tiers: the pinned local `strata` is the engine those tiers
+run on. A saved run config that still names `strata-q4-lite` is moved to the main engine before it
+starts (`serve/qwen4_kind.move_before_start`); this fork's own config is on the GGUF route (`--pack` plus
+a `.gguf`, `exe` a path into `terminal/engine-q4_lite/`), and that move leaves it alone (measured 2026-12-21:
+`needs_move_before_start` is False for it). Measured on the TITAN RTX on 2026-12-17 with the
 0.1.83 build pinned:
 
     sh terminal/bin/strata launch --plan --family qwen4-35b-a3b --model Balanced
@@ -244,6 +277,8 @@ See what a run would pick, without downloading anything:
 ## After every sync
 
     git sync
+    sh terminal/tools/fork-strip-ui.sh --check     # then the same without --check if anything came back
+    python tools/settings_register.py --check      # the register's hand-kept rows must name files that exist
     git q4check
 
 What to expect:
@@ -281,9 +316,8 @@ from the same build.
   chooses it again. `shape_engine._prune` keeps the two newest packages of a shape, so remove fetched
   ones: `sh terminal/bin/strata components remove <version> --family shape:q4_lite`.
 - The `.strata` tiers and the GGUF builds run on the same `strata` here since v0.2.33 (one-engine
-  decision, 2026-12-14). Only an AMD (HIP) install wants the second program `strata-q4-lite`
-  (`shape_engine.EXTRA_PROGRAMS`), and the main CMake does not build it; on CUDA the tiers run on the
-  pinned local build, so nothing is missing here.
+  decision, 2026-12-14), on AMD as well since v0.2.34: no package holds the second program
+  `strata-q4-lite` any more, so there is nothing extra to build for any backend.
 - A sync moved the engine version past your build: nothing is fetched (the refusal), and the pinned build
   keeps serving. `git buildall` catches up, and `sh terminal/tools/check-fork.sh` says the rest is fine.
 - `docs` and `py-tools` report one red line, "bench results index": `tools/bench_results_index.py --check`
