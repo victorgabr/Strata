@@ -130,6 +130,16 @@ Serving it also needs `STRATA_NEMOCHONK_BACKENDS=cuda`: `nemochonk_family.engine
 for a `strata-nemochonk` row of this platform and backend, and the row is worth nothing here because the
 download of it is refused. Not measured: no NemoChonk run on this PC.
 
+The refusal is one call, and it covers all of them (run in `terminal/`):
+
+    cd terminal && python -c "from strata_control import fork_engine_source as f; print([f.refuses(s) for s in ('engine','app','strata-q4-lite','strata-inkling','strata-hy4','strata-ling32','strata-nemochonk','control')])"
+    # [True, True, True, True, True, True, True, False]
+
+`setup.py --build` is the route the refusal line offers, and it stops short of NemoChonk:
+`build_shape_engine` (terminal/setup.py:10601) takes only `hy4`, `inkling2`, `ling32` and the q4_lite
+geometry, so `--build` compiles those and not `strata-nemochonk`. For NemoChonk the choices are the
+third build folder above, or one run with `STRATA_ENGINE_SOURCE=feed` to take the package anyway.
+
 `q4_mid`, `q4_big` and `q4_deep` geometry headers exist under `engine/include/strata/core/geometries/`, and
 `shape_engine.SHAPE_RE` names `q4_mid` as an example, but no Control family or feed model uses them in v0.2.37,
 so there is nothing extra to build for them yet.
@@ -383,20 +393,54 @@ policy file, the guard and the test line.
 
 `python tools/check` used to run everything: 6,662 Terminal cases, 2,844 server cases, the host (the app) and
 three engine compiles, well over an hour. After the strip there is no host step and no screen case left to
-wait for. Measured 2026-12-18 on the TITAN RTX box, this fork:
+wait for. Measured 2026-12-18 on the TITAN RTX box at v0.2.33, then again on 2026-12-21 at v0.2.37 (the
+merge of 924 upstream commits) on the same box:
 
     py-tests   5,946 cases   22m12s   5,874 passed, 70 skipped, 2 failed (the `../Strata-data` line above)
     py-serve   2,862 cases   20m00s   2,843 passed, 19 skipped, 0 failed
+             3,317 cases   30m03s   3,293 passed, 24 skipped, 0 failed, the step FAILED: the suite hung at
+                                      94% (the two paragraphs below), until the fork fixed the fake's lock
     py-tools   2,923 cases   11m23s   2,890 passed, 32 skipped, 1 failed: the bench-results index (above)
     docs       7 lines        0m12s   6 pass, the same bench-results index line
+               7 lines        0m14s   6 pass: the same bench-results index line, after `capability_table.py
+                                      --write` (upstream's committed docs/CAPABILITIES.md still said v0.2.36
+                                      while docs/data/release.json said v0.2.37; `capability_table.py --check`
+                                      answers `capability table: ok` once it is regenerated)
     snapshot     63 cases      5m01s   the two entry points, goldens unchanged from upstream's
+
+`py-serve` has the shortest ceiling of the long steps in `tools/check` (1800 s, `TIMEOUTS` in that file).
+At v0.2.37 it never reached the ceiling at all: the suite stopped at about 94% of its cases with no
+failed test, and the step was killed — `FAILED ... timed out after 1803 s` (30m03s, 3,293 passed, 0
+failed); a run without a ceiling hung in the same place for over half an hour. `--timeout-scale 2` changes
+nothing, because the suite is hung, not slow.
+
+`pytest-timeout` is not installed here, so a hung case is named with pytest's own faulthandler (pytest
+9.1.1): `-o faulthandler_timeout=240 -o faulthandler_exit_on_timeout=true`. That is what named this one —
+`serve/test_vision_workdir.py::RunningReader::test_a_picture_is_read_after_the_folder_of_a_running_reader_returns`,
+blocked at `serve/server.py:3835` (`restart`, `with self.lock:`) entered from `serve/server.py:4051`
+(`encode`, which already holds that lock). The deadlock is in the test, not in the server:
+the case builds its reader with `server.Vision.__new__` and gives it `v.lock = threading.Lock()`, while
+`Vision.__init__` (serve/server.py:3556) makes an `RLock` precisely because `encode` calls `restart` under
+the lock. The fake's plain lock cannot be re-entered, so the case waits on itself; the real server, with
+the RLock, does not. The fork's fix (this commit) gives the fake an `RLock`: that file answers
+5 passed in 0.38 s, and the whole `serve/` suite finishes. Two more fakes build a `Vision` with a plain
+`threading.Lock()` (serve/test_vision_cache.py:54, serve/test_vision_tool_image.py:68); their cases do not
+remove the reader's folder, so they pass, and the same trap is waiting there if a future case does.
 
 This PC runs a server and an agent, not the screen, so `sh terminal/tools/check-fork.sh` covers its
 surface in 27m46s (measured 2026-12-18, every step green): this fork's own rules and the coupling guard,
 the plan/feed/pin/engine-component paths (785 cases), the Control plane with lifecycle and process
 handling (92), and the whole server suite (2,843). It skips the compiles. Run the whole check before a
 merge; run this one to know the machine you use is fine. Neither replaces building the engine after a
-sync that touched `engine/` (`git buildall`).
+sync that touched `engine/` (`git buildall`). Measured 2026-12-21 at v0.2.37: steps 1-3 (this fork's own
+tests, the plan/feed/pin/engine-component paths, the Control plane) all passed, and the run ended
+`check-fork: 1 step(s) failed` — the one red step was the serve suite, which hung at 94% of its cases with
+no failed test in the log: the fake-lock deadlock below.
+
+A sync that touches `engine/` must build, and the build can be the thing that breaks: at v0.1.89 the
+q4_lite CUDA build stopped on an upstream template argument nvcc 13.3 refuses (see the
+`qsa_decode_attn.cu` line in the table above). `git buildall` is the check for that, and it is the step
+that turns a merged release into the engine this PC runs.
 
 `AGENTS.md` is a file upstream edits (it carries the release and engine versions), so expect a stop
 there on some syncs. Take upstream's file and paste the rule back:

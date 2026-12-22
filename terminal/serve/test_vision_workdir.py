@@ -97,7 +97,9 @@ class RunningReader(unittest.TestCase):
         v.dir = self.tmp / "strata-vision-running"
         v.dir.mkdir()
         v.cache = {}
-        v.lock = threading.Lock()
+        # Vision.__init__ (serve/server.py:3556) makes this an RLock, and encode holds it while it calls
+        # restart (server.py:4049-4051), which takes it again: a plain Lock here deadlocks the case on itself.
+        v.lock = threading.RLock()
         v.max_tokens = 0
         v.proc = None
         v.stopped = True
