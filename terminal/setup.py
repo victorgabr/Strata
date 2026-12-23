@@ -10693,11 +10693,13 @@ def shape_engine_cuda_defs(gpu: dict, toolkit, yes: bool) -> list:
 
 
 def build_shape_engine(shape: str, gpu: dict, hip: bool, cuda_tk=None, yes: bool = False) -> Path | None:
-    """Compile a shape engine (`hy4` -> `strata-hy4`, `inkling2` -> `strata-inkling`, `q4_lite` -> `strata` at the q4_lite geometry)
-    locally from `engine/` when `--build` is passed (#6588).
+    """Compile a shape engine (`hy4` -> `strata-hy4`, `inkling2` -> `strata-inkling`, `q4_lite` -> `strata` at the q4_lite
+    geometry, `glimmer` -> `strata-glimmer`) locally from `engine/` when `--build` is passed (#6588), or when this fork
+    needs it and refuses the feed's engine download (shape_engine_step).
     Returns the installed engine directory containing the built executable + `BUILD.json`, or None if unsupported."""
     from strata_control import shape_engine
-    if shape not in (shape_engine.HY4_SHAPE, shape_engine.INKLING_SHAPE, shape_engine.LING32_SHAPE, qwen4_family.SHAPE):
+    if shape not in (shape_engine.HY4_SHAPE, shape_engine.INKLING_SHAPE, shape_engine.LING32_SHAPE,
+                     shape_engine.GLIMMER_SHAPE, qwen4_family.SHAPE):
         return None
     src = engine_src()
     if not (src / "CMakeLists.txt").is_file():
@@ -10710,7 +10712,10 @@ def build_shape_engine(shape: str, gpu: dict, hip: bool, cuda_tk=None, yes: bool
     if not cmake:
         fail("cmake is required to compile with --build", "install cmake and ninja, or run without --build to download a prebuilt engine")
     ninja = shutil.which("ninja")
-    cfg_cmd = [cmake, "-S", str(src), "-B", str(build_dir), "-DCMAKE_BUILD_TYPE=Release"]
+    # strata-glimmer builds standalone from engine/src/glimmer, exactly the release recipe (tools/packaging/glimmer/build.py);
+    # every other shape configures the whole engine/ tree.
+    config_src = src / "src" / "glimmer" if shape == shape_engine.GLIMMER_SHAPE else src
+    cfg_cmd = [cmake, "-S", str(config_src), "-B", str(build_dir), "-DCMAKE_BUILD_TYPE=Release"]
     if ninja:
         cfg_cmd += ["-G", "Ninja"]
     if shape == shape_engine.HY4_SHAPE:
@@ -10735,6 +10740,15 @@ def build_shape_engine(shape: str, gpu: dict, hip: bool, cuda_tk=None, yes: bool
         else:
             cfg_cmd += ["-DSTRATA_ENABLE_CUDA=ON", "-DSTRATA_ENABLE_HIP=OFF", *shape_engine_cuda_defs(gpu, cuda_tk, yes)]
         target = "strata"
+    elif shape == shape_engine.GLIMMER_SHAPE:
+        # strata-glimmer (Meta Muse-Glimmer 1.5 30B): its own program, native CUDA only. Built standalone from
+        # engine/src/glimmer (config_src above), the way the release is built. Needs this PC's CUDA archs.
+        cfg_cmd += ["-DSTRATA_ENABLE_CUDA=ON", "-DSTRATA_ENABLE_HIP=OFF", "-DSTRATA_BUILD_TESTS=OFF",
+                    *shape_engine_cuda_defs(gpu, cuda_tk, yes)]
+        if not hip and sys.platform != "darwin":
+            cfg_cmd += ["-DCMAKE_BUILD_RPATH=$ORIGIN", "-DCMAKE_INSTALL_RPATH=$ORIGIN",
+                        "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON", "-DCMAKE_SKIP_BUILD_RPATH=OFF"]
+        target = "strata-glimmer"
     else:
         cfg_cmd += ["-DSTRATA_BUILD_INKLING=ON", "-DSTRATA_BUILD_HY4=OFF", "-DSTRATA_BUILD_TESTS=OFF"]
         if hip:
@@ -10750,7 +10764,8 @@ def build_shape_engine(shape: str, gpu: dict, hip: bool, cuda_tk=None, yes: bool
     built = None
     for cand in (build_dir / exe_name, build_dir / "Release" / exe_name,
                  build_dir / "src" / "inkling2" / exe_name, build_dir / "src" / "inkling2" / "Release" / exe_name,
-                 build_dir / "src" / "ling32" / exe_name, build_dir / "src" / "ling32" / "Release" / exe_name):
+                 build_dir / "src" / "ling32" / exe_name, build_dir / "src" / "ling32" / "Release" / exe_name,
+                 build_dir / "glimmer" / exe_name, build_dir / "src" / "glimmer" / exe_name):
         if cand.is_file():
             built = cand
             break
@@ -10767,17 +10782,39 @@ def build_shape_engine(shape: str, gpu: dict, hip: bool, cuda_tk=None, yes: bool
     return out_dir
 
 
+def _shape_engine_usable(shape: str) -> bool:
+    """True when a usable engine of `shape` is installed here (shape_engine.find resolves one). False when there is none,
+    it is broken, or it is refused: setup then compiles the engine from engine/ instead of downloading it."""
+    from strata_control import shape_engine
+    try:
+        shape_engine.find(shape, full=False)
+        return True
+    except Exception:                                    # noqa: BLE001 - ShapeEngineMissing / EngineIntegrityError / a refusal
+        return False
+
+
 def shape_engine_step(a, gpu, vision, *, hip: bool = False, cuda_tk=None):
     """Step 4 for a model that runs on the engine of its own shape (a Qwen4 model whose geometry is not Flash-Next's: strata_control/shape_engine.py). That engine is a
-    separate component next to the Strata engine (shape_engine_fetch); with `--build` outside CONTROL mode, compiles `strata-hy4` / `strata-inkling` / the q4_lite `strata` locally (#6588) —
-    the last one only for the Unsloth GGUF builds, since a .strata tier runs on the standalone strata-q4-lite and keeps fetching the component."""
+    separate component next to the Strata engine (shape_engine_fetch); with `--build` outside CONTROL mode, compiles `strata-hy4` / `strata-inkling` / `strata-glimmer` / the q4_lite `strata`
+    locally (#6588) — the last one only for the Unsloth GGUF builds, since a .strata tier runs on the standalone strata-q4-lite and keeps fetching the component. This fork refuses the feed's
+    engine download (strata_control/fork_engine_source.py): when a shape engine is not installed and the download is refused, it is compiled here instead of stopping setup."""
     shape = SHAPE_ENGINE["shape"]
     llama = llama_cpp_if_here()
-    if getattr(a, "build", False) and not CONTROL:
-        from strata_control import shape_engine
+    from strata_control import fork_engine_source, shape_engine
+    buildable = shape in (shape_engine.HY4_SHAPE, shape_engine.INKLING_SHAPE, shape_engine.LING32_SHAPE,
+                          shape_engine.GLIMMER_SHAPE, qwen4_family.SHAPE)
+    want_build = getattr(a, "build", False) and not CONTROL
+    # This fork compiles engines here and refuses the feed's engine download. A missing engine would stop setup at the
+    # refusal, so compile it instead. STRATA_ENGINE_SOURCE=feed turns the refusal off, so that opt-in still fetches.
+    auto_build = False
+    if not want_build and not CONTROL and buildable and fork_engine_source.refuses(shape_engine.component_id(shape)):
+        auto_build = not _shape_engine_usable(shape)
+    if want_build or auto_build:
+        if auto_build and not want_build:
+            say(f"  no {shape_engine.shown(shape, SHAPE_ENGINE.get('title'))} engine is installed here and this Strata does not download one: compiling it from engine/ ...")
         # the .strata tiers name the standalone host (install_qwen4 sets SHAPE_ENGINE["program"]): --build only compiles the
         # `strata` the Unsloth GGUF builds run on, so a .strata tier keeps fetching the component (it carries strata-q4-lite)
-        if (shape in (shape_engine.HY4_SHAPE, shape_engine.INKLING_SHAPE, shape_engine.LING32_SHAPE)
+        if (shape in (shape_engine.HY4_SHAPE, shape_engine.INKLING_SHAPE, shape_engine.LING32_SHAPE, shape_engine.GLIMMER_SHAPE)
                 or (shape == qwen4_family.SHAPE and not SHAPE_ENGINE.get("program"))):
             eng = build_shape_engine(shape, gpu, hip, cuda_tk, getattr(a, "yes", False))
             if eng is not None:

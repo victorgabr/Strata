@@ -8,7 +8,9 @@
 #
 #   sh terminal/build-q4lite-local.sh                # build terminal/engine-q4_lite, install, pin
 #   sh terminal/build-q4lite-local.sh --all          # EVERY engine of this checkout: the q4_lite shape
-#                                                      engine and the main one (terminal/engine-main)
+#                                                      engine, the main one (terminal/engine-main) and
+#                                                      strata-glimmer (terminal/engine-glimmer)
+#   sh terminal/build-q4lite-local.sh --glimmer      # only the Muse-Glimmer engine (strata-glimmer)
 #   sh terminal/build-q4lite-local.sh --no-build     # install + pin the build that is already there
 #   sh terminal/build-q4lite-local.sh --status       # what setup and `strata launch` will use, and the pin
 #   VERSION=0.1.99 sh terminal/build-q4lite-local.sh --no-build   # stay ahead of the release feed
@@ -53,6 +55,7 @@ HERE=$(cd -- "$(dirname -- "$0")/.." && pwd)
 REPO=${STRATA_REPO:-$HERE}
 BUILD_DIR=${BUILD_DIR:-$REPO/terminal/engine-q4_lite}
 MAIN_DIR=${MAIN_DIR:-$REPO/terminal/engine-main}
+GLIMMER_DIR=${GLIMMER_DIR:-$REPO/terminal/engine-glimmer}
 CUDA_ARCHS=${CUDA_ARCHS:-75}
 JOBS=${JOBS:-4}
 NVCC=${NVCC:-}
@@ -61,18 +64,21 @@ BUILD=1
 CHOOSE=1
 STATUS=0
 MAIN=0
+GLIMMER=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-build) BUILD=0; shift ;;
         --no-choose) CHOOSE=0; shift ;;
         --status) STATUS=1; BUILD=0; CHOOSE=0; shift ;;
-        --all) MAIN=1; shift ;;
+        --all) MAIN=1; GLIMMER=1; shift ;;
+        --glimmer) GLIMMER=1; shift ;;
         --arch) CUDA_ARCHS=$2; shift 2 ;;
         --build-dir) BUILD_DIR=$2; shift 2 ;;
         --main-dir) MAIN_DIR=$2; shift 2 ;;
+        --glimmer-dir) GLIMMER_DIR=$2; shift 2 ;;
         --repo) REPO=$2; shift 2 ;;
-        *) echo "usage: $0 [--all] [--no-build] [--no-choose] [--status] [--arch 75[,89]] [--build-dir DIR] [--main-dir DIR] [--repo DIR]" >&2; exit 2 ;;
+        *) echo "usage: $0 [--all] [--glimmer] [--no-build] [--no-choose] [--status] [--arch 75[,89]] [--build-dir DIR] [--main-dir DIR] [--glimmer-dir DIR] [--repo DIR]" >&2; exit 2 ;;
     esac
 done
 [ -f "$REPO/terminal/setup.py" ] || { echo "$REPO is not a Strata checkout (no terminal/setup.py)" >&2; exit 2; }
@@ -144,11 +150,30 @@ if [ "$BUILD" = 1 ]; then
         echo "== building strata for the other models ($JOBS jobs)"
         cmake --build "$MAIN_DIR" --target strata -j "$JOBS"
     fi
+    if [ "$GLIMMER" = 1 ]; then
+        # strata-glimmer (Meta Muse-Glimmer 1.5 30B): standalone from engine/src/glimmer, the release recipe
+        # (tools/packaging/glimmer/build.py). Native CUDA only; -DCMAKE_CUDA_ARCHITECTURES names this PC's card.
+        echo "== configuring $GLIMMER_DIR (strata-glimmer, CUDA sm_$(echo "$CUDA_ARCHS" | tr ',' ' '))"
+        # shellcheck disable=SC2086
+        cmake -S "$REPO/engine/src/glimmer" -B "$GLIMMER_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSTRATA_ENABLE_CUDA=ON -DSTRATA_ENABLE_HIP=OFF \
+            -DSTRATA_BUILD_TESTS=OFF \
+            -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCHS" \
+            -DCMAKE_BUILD_RPATH='$ORIGIN' -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_SKIP_BUILD_RPATH=OFF \
+            $CMAKE_CUDA_COMPILER
+        echo "== building strata-glimmer ($JOBS jobs)"
+        cmake --build "$GLIMMER_DIR" --target strata-glimmer -j "$JOBS"
+    fi
 fi
 
+install_shape_engine() {
+# $1 = build dir, $2 = shape (q4_lite, glimmer). Installs the build as a local, unsigned shape engine
+# component and pins it, so setup step 4 and `strata launch` read it as current and download nothing.
 cd "$REPO/terminal"
-CUDA_ARCHS="$CUDA_ARCHS" VERSION="$VERSION" CHOOSE="$CHOOSE" "$PY" - "$BUILD_DIR" <<'PY'
-"""Install the build folder as <components>/shapes/q4_lite/engine/<version>-<platform>-cuda-local and pin it."""
+CUDA_ARCHS="$CUDA_ARCHS" VERSION="$VERSION" CHOOSE="$CHOOSE" STRATA_SHAPE="$2" "$PY" - "$1" <<'PY'
+"""Install a shape engine build as <components>/shapes/<shape>/engine/<version>-<platform>-cuda-local and pin it."""
 import hashlib
 import json
 import os
@@ -160,11 +185,11 @@ import tempfile
 from pathlib import Path
 
 from strata_control import engine_component as ec, engine_library as lib, shape_engine as se, updater
-from strata_control.qwen4_family import SHAPE
 from strata_control.targets import host_platform
 
+SHAPE = os.environ["STRATA_SHAPE"]                  # the shape to install: q4_lite or glimmer
 folder = Path(sys.argv[1]).resolve()
-exe_name = se.exe_name(SHAPE)                       # q4_lite runs the Strata engine program itself
+exe_name = se.exe_name(SHAPE)                       # q4_lite runs `strata`; glimmer runs `strata-glimmer`
 exe = folder / exe_name
 if not exe.is_file():
     sys.exit(f"{exe} is not built: run this without --no-build")
@@ -240,6 +265,14 @@ chosen = se.find(SHAPE)
 print(f"engine for {se.shown(SHAPE)} {chosen.version}: {chosen.exe}")
 print(f"package: {final}")
 PY
+}
+
+install_shape_engine "$BUILD_DIR" q4_lite
+if [ "$GLIMMER" = 1 ]; then
+echo
+echo "== the Muse-Glimmer engine: install and pin $GLIMMER_DIR"
+install_shape_engine "$GLIMMER_DIR" glimmer
+fi
 
 if [ "$MAIN" = 1 ]; then
     echo
