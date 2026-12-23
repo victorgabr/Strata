@@ -432,6 +432,31 @@ covered by `terminal/build-q4lite-local.sh`, which needs no change to `setup.py`
 leave eight tracked files: the rule, these notes, the cmake fix, the build script, the check script, the
 policy file, the guard and the test line.
 
+## Tracking what the fork carries that upstream does not
+
+The fork's divergence from upstream is the commits reachable from `main` but not from `upstream/main`.
+List them, old and new:
+
+    git forklocal                          # the alias; this checkout has it, a fresh clone does not
+    git log --oneline upstream/main..main  # the same range without the alias
+
+Put the alias in this checkout's `.git/config`, beside the sync and build ones:
+
+    git config alias.forklocal 'log --oneline upstream/main..main'
+
+The range is the whole divergence: the strip and its follow-ups, the engine build and check scripts, the
+docs notes, and any pull request this fork merges. The merge commits in it are the syncs carrying upstream
+in, not new work; add `--no-merges` for only the fork's own edits. At v0.2.39 it is 28 commits
+(2026-12-22), the newest two the v0.2.39 merge and its cleanup.
+
+A pull request this fork merges while upstream has not taken it is fork-local by definition, and the rule
+in `AGENTS.md` (never open or offer a pull request from here) keeps it a local commit. Keep a ledger of
+those so a later sync or reader knows it is deliberate:
+
+| pull request | what it adds | state | why |
+|---|---|---|---|
+| #10847 | NemoChonk opt-in sm_70/75 FP16 WMMA tensor-core path, `engine/src/nemochonk` | not merged, 2026-12-22 | Open upstream, absent from v0.2.39 — its `nc_engine.cu` still reads that tensor-core kernels exist only for NVIDIA sm_80+. Conflicts with v0.2.39 in 4 of its 8 files. NemoChonk is not built or served here (the shape above) and this PC's Qwen4 runs never touch it, so the gain is latent. Revisit if a NemoChonk build is added; otherwise let upstream merge it and the next `git sync` carries it. |
+
 ## What to check after a sync
 
 `python tools/check` used to run everything: 6,662 Terminal cases, 2,844 server cases, the host (the app) and
