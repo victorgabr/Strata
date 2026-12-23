@@ -456,6 +456,7 @@ those so a later sync or reader knows it is deliberate:
 | pull request | what it adds | state | why |
 |---|---|---|---|
 | #10847 | NemoChonk opt-in sm_70/75 FP16 WMMA tensor-core path, `engine/src/nemochonk` | not merged, 2026-12-22 | Open upstream, absent from v0.2.39 — its `nc_engine.cu` still reads that tensor-core kernels exist only for NVIDIA sm_80+. Conflicts with v0.2.39 in 4 of its 8 files. NemoChonk is not built or served here (the shape above) and this PC's Qwen4 runs never touch it, so the gain is latent. Revisit if a NemoChonk build is added; otherwise let upstream merge it and the next `git sync` carries it. |
+| #7983 | opt-in `--kv nvfp4` (NVFP4-G16 KV cache) for Qwen4-35B-A3B `q4_lite` CUDA: `kv_nvfp4.hpp` + `kv_nvfp4.cu` + `kv_nvfp4_parity.cpp`, KV wiring in layer/verify/mtp/prefill/generate/kv_stream/conversation_snapshot, Metal link stubs | merged into main (fork-local), 2026-12-22 | Carried from stdray/Strata `7e81707da` (their rebase of PR #7983 by EscobozaEstrada, tracked in issue #10950); upstream has not merged it — #10950 is still an open question. Verified here (TITAN RTX sm_75, CUDA 13.3, q4_lite): build + `kv_nvfp4_parity` + `kv_q4_parity` pass; the SM80+ TC prefill (`KV_MODE 6`) is not exercisable on Turing, which falls back to the decode kernel (`KV_MODE 4`). If upstream merges nvfp4 later, the next `git sync` will conflict on these 18 files — resolve then, or drop this commit for upstream's. |
 
 ## What to check after a sync
 
