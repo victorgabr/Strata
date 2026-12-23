@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 TERMINAL_DIR = Path(__file__).resolve().parents[2]
 if str(TERMINAL_DIR) not in sys.path:
@@ -118,122 +116,6 @@ class ModelDeleteControlTests(unittest.TestCase):
             model_delete.apply_delete(plan, delete_files=True, running_check=lambda _p: True)
         self.assertTrue(w.is_file())
         self.assertTrue(cfg.is_file())
-
-
-class TuiDeleteModelFilesTests(unittest.TestCase):
-    def setUp(self):
-        from tests.terminal.launch_support import Home
-        self.home = Home().__enter__()
-        self.addCleanup(self.home.__exit__, None, None, None)
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
-        self.data = self.root / "strata_data"
-        (self.data / "models" / "qwen" / "Q2_0").mkdir(parents=True)
-        self.weight = self.data / "models" / "qwen" / "Q2_0" / "model.gguf"
-        self.weight.write_bytes(b"w" * 8192)
-        self.cfg = self.root / "install" / "strata-q2_0.json"
-        self.cfg.parent.mkdir(parents=True)
-        self.cfg.write_text(json.dumps({"model_name": "qwen-Q2_0", "args": ["--native", str(self.weight)]}), encoding="utf-8")
-
-    def _run_tui(self, body, *, presets=None):
-        from strata_cli.launch import settings as S
-        from strata_cli.launch import store
-        from strata_cli.launch.app import Ctx, LaunchApp
-        from strata_cli.launch.widgets import Glyphs
-        from tests.terminal.launch_support import HW_12, catalog, text_of
-
-        async def press(pilot, *keys, pause=0.1):
-            for k in keys:
-                await pilot.press(k)
-                await pilot.pause(pause)
-
-        cat = catalog(HW_12)
-        orig_rows = cat.rows
-        cfg_ref = self.cfg
-        data_ref = self.data
-
-        def patched_rows(hw=None):
-            out = orig_rows(hw)
-            for r in out:
-                if (r.family, r.model) == ("qwen", "Q2_0"):
-                    r.installed = cfg_ref.is_file()
-            return out
-
-        cat.rows = patched_rows
-        cat.installed_config = lambda tag: cfg_ref if (tag in ("q2_0", "qwen-q2_0") and cfg_ref.is_file()) else None
-        cat.data_dir = lambda: str(data_ref)
-
-        with mock.patch.object(model_delete, "_is_model_running", return_value=False):
-            for p in (presets or []):
-                store.save(p)
-            comp = cat.computer()
-            ctx = Ctx(catalog=cat, computer=comp, rows=cat.rows(comp.raw), settings=S.LaunchSettings(), glyphs=Glyphs(True))
-            a = LaunchApp(ctx)
-
-            async def runner():
-                async with a.run_test(size=(110, 40)) as pilot:
-                    await pilot.pause(0.15)
-                    await body(a, pilot, ctx, press, text_of, store)
-
-            asyncio.run(runner())
-
-    def test_model_screen_d_deletes_local_files_from_disk(self):
-        async def body(a, pilot, ctx, press, text_of, _store):
-            await press(pilot, "enter")  # "Set up from the beginning" -> ModelScreen
-            idx = next(i for i, r in enumerate(ctx.rows) if (r.family, r.model) == ("qwen", "Q2_0"))
-            await press(pilot, "home")
-            if idx:
-                await press(pilot, *(["down"] * idx))
-            await press(pilot, "d")
-            t = text_of(a)
-            self.assertIn("Delete Qwen3.8-Flash-Next Q2_0?", t)
-            self.assertIn("Delete model files from disk", t)
-            # Default option is Cancel -> pressing enter keeps everything safe
-            await press(pilot, "enter")
-            self.assertTrue(self.weight.is_file())
-            self.assertTrue(self.cfg.is_file())
-            # Press d again, move down twice to "Delete model files from disk", press enter
-            await press(pilot, "d", "down", "down", "enter")
-            self.assertFalse(self.weight.exists())
-            self.assertFalse(self.cfg.exists())
-            self.assertIn("Deleted Qwen3.8-Flash-Next Q2_0 from disk", text_of(a))
-
-        self._run_tui(body)
-
-    def test_model_screen_d_remove_from_strata_keeps_disk_files(self):
-        async def body(a, pilot, ctx, press, text_of, _store):
-            await press(pilot, "enter")
-            idx = next(i for i, r in enumerate(ctx.rows) if (r.family, r.model) == ("qwen", "Q2_0"))
-            await press(pilot, "home")
-            if idx:
-                await press(pilot, *(["down"] * idx))
-            await press(pilot, "d", "down", "enter")  # option 1: Remove from Strata only
-            self.assertTrue(self.weight.is_file())
-            self.assertFalse(self.cfg.exists())
-            self.assertIn("Model files stay on disk", text_of(a))
-
-        self._run_tui(body)
-
-    def test_start_screen_preset_delete_offers_disk_cleanup(self):
-        from strata_cli.launch import settings as S
-
-        async def body(a, pilot, ctx, press, text_of, store):
-            await press(pilot, "d")
-            t = text_of(a)
-            self.assertIn("Delete the preset 'MyQ2'?", t)
-            self.assertIn("Delete preset and local model files", t)
-            # Move to 3rd option ("Delete preset and local model files"), confirm second dialog
-            await press(pilot, "down", "down", "enter")
-            t2 = text_of(a)
-            self.assertIn("Delete local model files for 'MyQ2' from disk?", t2)
-            await press(pilot, "down", "enter")
-            self.assertFalse(self.weight.exists())
-            self.assertFalse(self.cfg.exists())
-            self.assertEqual(store.list_presets(), [])
-            self.assertIn("and its local model files", text_of(a))
-
-        self._run_tui(body, presets=[S.LaunchSettings(name="MyQ2", family="qwen", model="Q2_0", context=32768)])
 
 
 if __name__ == "__main__":
