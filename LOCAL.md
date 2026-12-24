@@ -497,9 +497,9 @@ Put the alias in this checkout's `.git/config`, beside the sync and build ones:
 The range is the whole divergence: the strip and its follow-ups, the engine build and check scripts, the
 docs notes, and any pull request this fork merges. The merge commits in it are the syncs carrying upstream
 in, not new work. Add `--no-merges` for only the fork's own edits. At v0.2.39 it is 28 commits
-(2026-12-22), the newest two the v0.2.39 merge and its cleanup. At v0.2.41 it is 38 (2026-12-23,
-`git rev-list --count upstream/main..main`), the newest three the v0.2.41 merge, its register cleanup
-and these notes.
+(2026-12-22), the newest two the v0.2.39 merge and its cleanup. At v0.2.41 it is 39 as of `9f1058e68`
+(2026-12-23, `git rev-list --count upstream/main..main`), the newest four the v0.2.41 merge, its register
+cleanup and two notes commits: the sync facts and the suite-reds record.
 
 A pull request this fork merges while upstream has not taken it is fork-local by definition. The rule
 in `AGENTS.md` (never open or offer a pull request from here) keeps it a local commit. Keep a ledger of
