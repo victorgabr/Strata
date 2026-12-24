@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TERMINAL_DIR = Path(__file__).resolve().parents[2]
 if str(TERMINAL_DIR) not in sys.path:
