@@ -169,8 +169,9 @@ key), `strata status`, `strata logs`, `strata components`, the Control plane, th
 The fork edited the files that stay. It did not delete them:
 
 - `terminal/requirements.txt` installs no `textual` and no `rich`. The file
-  `terminal/requirements-monitor.txt` is gone. So setup's runtime install and `tools/packaging/lock_wheels.py`
-  carry no screen wheels.
+  `terminal/requirements-monitor.txt` stays but setup never reads it: `runtime_packages()` does not load it, so
+  `textual` is never installed here and the fork's runtime carries no screen wheels. The pin remains so
+  upstream's packaging inputs and `tools/packaging/locks/` still resolve.
 - `strata launch` with no flags asks in plain lines. This is the path upstream itself takes with `--no-tui`, on a
   machine with no `textual`, or with nobody at the keyboard. The interactive `strata monitor` says what to use
   instead (`strata monitor --once`, `strata status --json`, `strata logs`, the server's web page) and stops.
