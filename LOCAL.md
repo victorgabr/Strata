@@ -390,6 +390,53 @@ from the same build.
   stops at the same `serve/server.py:3835` / `serve/server.py:4051` pair (dump after 60 s). So upstream's
   own `py-serve` cannot finish either. The fork's one line there (the fake reader's `RLock`) is the only
   reason the step is green here.
+- v0.2.41 brings fifteen red `py-serve` lines that are upstream's, not this fork's. The suite finishes here
+  (21m59s, 3600 passed, 36 skipped, 37313 subtests passed — the RLock fix above holds and the v0.2.37 hang
+  does not come back), but 15 fail. Three are whole tests:
+  `test_expert_heat.py::Page::test_the_tab_shows_only_when_the_model_saves_its_profile` (the served page
+  no longer carries the `tab-btn-experts` markup the test's regex wants),
+  `test_monitor.py::Monitor::test_page_and_relative_assets_are_served` (`innerHTML` now appears in the
+  served `web/app.js`), `test_web_history.py::HistoryInNode::test_messages_titles_branches_and_the_browser_store`
+  (a Node `deepStrictEqual` answers 1 != 0). The other twelve are the subtests of
+  `test_vision_elastic_http.py::EncoderFailureHTTP::test_real_encoder_failure_retries_and_reaps_each_child`
+  (3 API paths x stream on/off x retry 0/1, each answering `400` where the test wants `503`). Measured
+  2026-12-23 in a clean `upstream/main` worktree (`/tmp/up0241` at `b931c3063`): the same four files fail
+  the same fifteen (`3 failed, 34 passed, 1 skipped` for the first three; `15 failed` for the four together).
+  The fork's whole serve divergence is four test files (`git diff --stat upstream/main -- terminal/serve/`:
+  the run-config words, the average speed, the hit rate and the RLock), so the server and the web assets
+  are byte-identical to upstream's. Nothing here to fix; the counts stay upstream's to correct.
+- v0.2.41 brings ten red `py-tests` lines that are upstream's, not this fork's. Measured 2026-12-23: each
+  fails the same way in a clean `upstream/main` worktree (`/tmp/up0241` at `b931c3063`) as in this checkout.
+  `test_no_debugger_children.py::EverySpawnSiteIsListed` is the v0.2.37 red that stays (upstream added spawn
+  sites, `serve/telemetry.py` among them, and left its list behind). Nine are new in v0.2.41:
+  `test_glimmer_family.py::test_shape_engine_and_serve_adapters` (`is_glimmer_model_path` answers False for
+  `"C:\\models\\glimmer\\2.5.gguf"`), `test_intel_app_install.py::CardList::test_only_linux_and_windows_with_ling_and_only_when_the_engine_is_the_intel_one`,
+  `test_launch.py::CatalogRules::test_a_mac_is_judged_by_unified_memory_and_the_words_follow`,
+  `test_ling32_gui.py::OnAMac::test_the_mac_paths_of_setup_go_to_the_ling_installer`,
+  `test_mac_pre26_metal_env.py::EngineReading::test_those_libraries_and_the_probe_are_compiled_at_the_known_sites_only`,
+  `test_no_acquisition.py::ImportGraphTests::test_static_imports_of_the_installer_are_explicit_commands_only`,
+  `test_qwen4_launch.py::Flags::test_bad_values_are_refused_in_plain_words` and
+  `test_unsloth_gpu_fit_0213.py::TheTerminalMenu::test_the_v100_screenshot`. The tenth is a design red of
+  upstream's suite: `test_engine_deps.py::Rule::test_windows_archive_uncovered_flags_missing_amdhip64_and_glimmer_verify_enforces_zero_blas`.
+  `test_ling32_package.py` imports `verify_pkg` at module level (line 19, after its `sys.path.insert` of
+  `tools/packaging/ling32`), so collecting the full suite caches the ling32 module under that name before any
+  test runs, and the glimmer test then checks its own archive against the ling32 naming rule and is REFUSED
+  (`1 != 0`). It passes alone (16 passed) and fails in any full-suite run; measured in the clean worktree the
+  same way (1 failed, 32 passed). `test_nemochonk_packaging.py` loads its module under an alias and is clean.
+  The v0.2.37 red
+  `test_qwen4_route_move.py::TheMove::test_pictures_stay_on_with_the_reader_of_the_engine_and_the_1024_budget`
+  now passes: upstream fixed it between v0.2.37 and v0.2.41.
+- Two more `py-tests` lines are red here and green in a clean worktree, from the owner's own files: this
+  checkout keeps ten run configs in `terminal/` (`strata-*.json`, untracked), and v0.2.38's epoch-refresh
+  step scans the checkout itself. `test_qwen4_route_move.py::TheUpdateStep::test_run_update_runs_the_step_after_the_shape_engine_steps_and_before_control`
+  and `test_updater.py::EngineUpdate::test_update_downloads_verifies_test_starts_then_switches` expect no
+  `config-refresh` row, but `updater._epoch_refresh_steps` finds the five stale untouched configs there and
+  announces a refresh for each (an extra row; five `refresh` phases after `done`; the refresh itself does not
+  complete in the test context — the configs keep their mtimes and epochs, measured). Measured 2026-12-23: both pass in
+  `/tmp/up0241` (2 passed in 3.21s) and fail here. The session conftest isolates the remembered and app
+  folders (`XDG_CONFIG_HOME` and friends to a temp home) but not the checkout's own folder; the configs are
+  the owner's and stay. The two `test_drafting_sycl_paths.py` lines above are the same family: local state
+  beside the checkout the tests read.
 - `cmake-cpu` reports one red test, `direct_file_async_test`. It writes its file to `/tmp`, and `/tmp` is
   tmpfs on this PC. There `DirectFile` cannot open with `O_DIRECT` (errno 22, measured). Measured
   2026-12-18: the same source with the temp file on the ext4 disk passes ("passed queued reads, short
