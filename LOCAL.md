@@ -334,6 +334,7 @@ On 2026-12-23 the whole `--all` (all three engines of the v0.2.41 source, `-j 12
 three pinned at `0.1.93-linux-x86_64-cuda-local`: the q4_lite shape, the default-geometry engine and the
 Muse-Glimmer shape (`strata-glimmer 0.1.93 (muse-glimmer)`).
 On 2026-12-24 the whole `--all` (all three engines of the v0.2.42 source) took 30m56s and left all three pinned at `0.1.94-linux-x86_64-cuda-local`.
+On 2026-12-25 the whole `--all` (all four engine packages of the v0.2.43 source — the q4_lite shape, the default-geometry engine, Muse-Glimmer and NemoChonk) took 31m28s and left all four pinned at `0.1.95-linux-x86_64-cuda-local`. The fourth package and the hy4flash additions cost almost no wall time at this job count: v0.2.42's three engines took 30m56s.
 
 If upstream moves the engine version and you have not merged or rebuilt yet, the feed looks newer than
 the pinned build. Nothing is fetched: `ensure()` is refused the package and the pinned engine keeps
@@ -421,6 +422,7 @@ from the same build.
   the run-config words, the average speed, the hit rate and the RLock), so the server and the web assets
   are byte-identical to upstream's. Nothing here to fix; the counts stay upstream's to correct.
 - v0.2.42 (2026-12-24) keeps the same four serve reds: `check-fork.sh`'s serve step answered 4 failed of 3666 (3626 passed, 36 skipped, 22m16s) — `test_expert_heat`, `test_monitor`, `test_vision_elastic_http`, `test_web_history` — and the same four entries fail the same way in a clean worktree of `64056e7d7` (15 failed, 1 passed), the fifteen of v0.2.41. Upstream's, carried.
+- v0.2.43 (2026-12-25) keeps the same four serve reds and nothing new: `check-fork.sh`'s serve step answered 4 failed — `test_expert_heat`, `test_monitor`, `test_vision_elastic_http`, `test_web_history` — the same four of v0.2.41/42, this time under `-n 10`. Upstream's, carried.
 - v0.2.41 brings ten red `py-tests` lines that are upstream's, not this fork's. Measured 2026-12-23: each
   fails the same way in a clean `upstream/main` worktree (`/tmp/up0241` at `b931c3063`) as in this checkout.
   `test_no_debugger_children.py::EverySpawnSiteIsListed` is the v0.2.37 red that stays (upstream added spawn
@@ -443,6 +445,7 @@ from the same build.
   `test_qwen4_route_move.py::TheMove::test_pictures_stay_on_with_the_reader_of_the_engine_and_the_1024_budget`
   now passes: upstream fixed it between v0.2.37 and v0.2.41.
 - v0.2.42 (2026-12-24) carries the `test_launch.py::CatalogRules::test_a_mac_is_judged_by_unified_memory_and_the_words_follow` red from v0.2.41: `check-fork.sh` step 2 answered 1 failed of 819 (the quantization-set assertion, now listing the v0.2.42 CHiPS/GSQ-RCO/NVFP4 rows), and the same test fails identically (1 failed) in a clean worktree of `64056e7d7`. Upstream's. The other nine v0.2.41 `py-tests` reds were not re-measured this sync (`check-fork` does not run the whole suite); they stand as recorded.
+- v0.2.43 (2026-12-25) carries the same `test_launch.py::CatalogRules::test_a_mac_is_judged_by_unified_memory_and_the_words_follow` red: `check-fork.sh` step 2 answered 1 failed of 822 (the quantization-set assertion, now listing the v0.2.43 CHiPS-Compact / CHiPS-UD-Q4_K_XL / CHiPS-UD-Q5_K_XL / Q8_0 / BF16 rows). The test is byte-identical to upstream's and the fork's only divergence on `test_launch.py` is two screen-test deletions elsewhere in the file, so it is upstream's, carried — no worktree run needed to say so. The other v0.2.41 `py-tests` reds were not re-measured (`check-fork` does not run the whole suite); they stand as recorded.
 - Two more `py-tests` lines are red here and green in a clean worktree, from the owner's own files: this
   checkout keeps ten run configs in `terminal/` (`strata-*.json`, untracked), and v0.2.38's epoch-refresh
   step scans the checkout itself. `test_qwen4_route_move.py::TheUpdateStep::test_run_update_runs_the_step_after_the_shape_engine_steps_and_before_control`
@@ -518,6 +521,7 @@ in, not new work. Add `--no-merges` for only the fork's own edits. At v0.2.39 it
 (2026-12-23, `git rev-list --count upstream/main..main`), the newest four the v0.2.41 merge, its register
 cleanup and two notes commits: the sync facts and the suite-reds record.
 At v0.2.42 it is 43 as of `b495c18ad` (2026-12-24, `git rev-list --count upstream/main..main`), the newest two the v0.2.42 merge and its cleanup.
+At v0.2.43 it is 51 (2026-12-25, `git rev-list --count upstream/main..main`): 50 at the parallel-check commit `900810930`, the newest three the v0.2.43 merge (`2d80610dd`), its cleanup (`5048074ea`) and that commit; this note is the fifty-first.
 
 A pull request this fork merges while upstream has not taken it is fork-local by definition. The rule
 in `AGENTS.md` (never open or offer a pull request from here) keeps it a local commit. Keep a ledger of
@@ -584,6 +588,10 @@ sync that touched `engine/` (`git buildall`). Measured 2026-12-21 at v0.2.37: st
 tests, the plan/feed/pin/engine-component paths, the Control plane) all passed. The run ended
 `check-fork: 1 step(s) failed`. The one red step was the serve suite, which hung at 94% of its cases with
 no failed test in the log: the fake-lock deadlock below.
+
+At v0.2.43 (2026-12-25) the same check ran in 507 s against 2039 s sequential, about four times faster, and ended `check-fork: 2 step(s) failed` — both carried: step 2's Mac-catalog quantization red (1 of 822) and the serve suite's same four upstream reds. The speed is `-n`. `check-fork.sh` runs the plan/feed and Control-plane steps with `-n $JOBS` (JOBS is nproc//2, capped at 16; `JOBS=1` runs them one at a time) and passes `--jobs` to the serve step, where `tools/check` now hands `-n` to its pytest steps as well. That is safe because the serve suite binds ephemeral ports (`serve(svc, port=0)`) and conftest gives every xdist worker its own temp XDG folder, so workers do not collide; measured, steps 1-3 give the same results under `-n` (step 2 171 s against 632 s, step 3 34.5 s against 248 s) and serve the same four reds. `--jobs 1` puts a `tools/check` step back on one worker.
+
+The full check's snapshot step runs the same way (pytest-xdist 3.9.0 is installed in `terminal/.venv`; each test gets a private temp HOME and the goldens are read-only), and it is far heavier than at v0.2.37: the three slowest drafting cases run 293-302 s each (measured 2026-12-25), against the whole 63-case suite taking 5m01s there. A faulthandler ceiling under 300 s kills them (`Timeout (0:05:00)` dumps, a worker "crash" that is not a test failure); rerun those cases with no ceiling.
 
 A sync that touches `engine/` must build, and the build can be the thing that breaks. At v0.1.89 the
 q4_lite CUDA build stopped on an upstream template argument nvcc 13.3 refuses (see the
