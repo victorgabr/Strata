@@ -16,7 +16,7 @@
 #   sh terminal/build-local.sh --no-build     # install + pin the build that is already there
 #   sh terminal/build-local.sh --status       # what setup and `strata launch` will use, and the pin
 #   VERSION=0.1.99 sh terminal/build-local.sh --no-build   # stay ahead of the release feed
-#   CUDA_ARCHS=75 JOBS=4 sh terminal/build-local.sh       # the arch must name this PC's card
+#   CUDA_ARCHS=... JOBS=4 sh terminal/build-local.sh   # override auto-detection when needed
 #
 # --all also builds the default-geometry engine and installs it as a local, unsigned engine package
 # (strata_control/local_engine.py add_build, the same path as `strata components add-build`), pinned as
@@ -59,7 +59,7 @@ BUILD_DIR=${BUILD_DIR:-$REPO/terminal/engine-q4_lite}
 MAIN_DIR=${MAIN_DIR:-$REPO/terminal/engine-main}
 GLIMMER_DIR=${GLIMMER_DIR:-$REPO/terminal/engine-glimmer}
 NEMOCHONK_DIR=${NEMOCHONK_DIR:-$REPO/terminal/engine-nemochonk}
-CUDA_ARCHS=${CUDA_ARCHS:-75}
+CUDA_ARCHS=${CUDA_ARCHS:-}
 JOBS=${JOBS:-4}
 NVCC=${NVCC:-}
 VERSION=${VERSION:-}
@@ -91,6 +91,21 @@ done
 
 PY=python3
 [ -x "$REPO/terminal/.venv/bin/python" ] && PY="$REPO/terminal/.venv/bin/python"
+
+# Every compile needs the compute capability of the cards in this PC. An explicit
+# CUDA_ARCHS environment value or --arch option still wins over detection.
+if [ "$BUILD" = 1 ] && [ -z "$CUDA_ARCHS" ]; then
+    echo "== detecting CUDA architectures from nvidia-smi"
+    CUDA_ARCHS=$(cd "$REPO/terminal" && "$PY" - <<'PY'
+from strata_control import engine_component as ec
+archs = sorted({int(a[3:]) for a in ec.cuda_archs_present()
+                if a.startswith("sm_") and a[3:].isdigit()})
+if not archs:
+    raise SystemExit("no NVIDIA GPU architecture detected; set CUDA_ARCHS or use --arch")
+print(",".join(str(a) for a in archs))
+PY
+)
+fi
 
 if [ "$STATUS" = 1 ]; then
     cd "$REPO/terminal"
@@ -226,7 +241,7 @@ if not found:
 version = os.environ.get("VERSION", "").strip() or found.group(0).rstrip(".")
 
 backend = "cuda"
-archs = [f"sm_{a.strip()}" for a in os.environ.get("CUDA_ARCHS", "75").split(",") if a.strip()]
+archs = [f"sm_{a.strip()}" for a in os.environ.get("CUDA_ARCHS", "").split(",") if a.strip()]
 record_path = folder / "BUILD.json"
 record = {}
 if record_path.is_file():
@@ -235,6 +250,13 @@ if record_path.is_file():
     named = [a for a in re.split(r"[,; ]+", str(record.get("archs") or "")) if a]
     if named:
         archs = [a if a.startswith("sm_") else f"sm_{a}" for a in named]
+
+# --no-build may have a BUILD.json with its own architectures. If it does not,
+# use the same hardware probe instead of assuming a card.
+if not archs:
+    archs = list(ec.cuda_archs_present())
+if not archs:
+    sys.exit("no CUDA architectures detected; set CUDA_ARCHS or use --arch")
 
 _LIB = re.compile(r"\.so(\.\d+)*$")
 files = [exe] + sorted(p for p in folder.iterdir()
