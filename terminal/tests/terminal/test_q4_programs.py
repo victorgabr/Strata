@@ -396,7 +396,7 @@ class TestBuildQ4LiteWithBuildFlag(unittest.TestCase):
 
 
 class TestEnginePackagesRefused(unittest.TestCase):
-    """This fork compiles its engines (`terminal/build-q4lite-local.sh`), so the feed's engine packages are refused before
+    """This fork compiles its engines (`terminal/build-local.sh`), so the feed's engine packages are refused before
     a byte is asked for: `strata_control/fork_engine_source.py`, and the guard at the top of `updater._download`. A sync that
     loses those three lines fails here, which is the point: an open engine feed is the thing this fork avoids.
     """
@@ -419,7 +419,7 @@ class TestEnginePackagesRefused(unittest.TestCase):
             with self.assertRaises(updater.UpdateError) as got:
                 updater._download(None, state, "https://example.invalid/engine.tar", 1, "0" * 64, f"engine {state}", None)
             self.assertIn("compiles its engines here", str(got.exception))
-            self.assertIn("build-q4lite-local.sh", str(got.exception))         # the refusal says how to build it here
+            self.assertIn("build-local.sh", str(got.exception))         # the refusal says how to build it here
 
     def test_the_desktop_app_is_refused_too(self):
         # this fork carries no desktop app (LOCAL.md): its own feed entry is refused the same way

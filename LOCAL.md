@@ -22,15 +22,15 @@ Aliases live in `.git/config`. That file holds this checkout's settings. It is n
 The aliases exist only inside this checkout. Git ignores them in another clone. A fresh clone starts without
 them. Set them again in a fresh clone, or use the plain commands under this heading:
 
-    git config alias.sync '!f() { before=$(git rev-parse HEAD); git fetch upstream --prune && git merge upstream/main && git push origin && git push origin --tags; after=$(git rev-parse HEAD); if [ "$before" != "$after" ] && git diff --name-only "$before" "$after" | grep -q "^engine/"; then echo "engine/ changed: rebuilding every engine from source"; sh terminal/build-q4lite-local.sh --all; else echo "engine/ unchanged: the installed engines are still the ones built from this checkout"; fi; }; f'
-    git config alias.buildall '!sh terminal/build-q4lite-local.sh --all'
-    git config alias.q4  '!sh terminal/build-q4lite-local.sh'
-    git config alias.q4check '!sh terminal/build-q4lite-local.sh --status'
+    git config alias.sync '!f() { before=$(git rev-parse HEAD); git fetch upstream --prune && git merge upstream/main && git push origin && git push origin --tags; after=$(git rev-parse HEAD); if [ "$before" != "$after" ] && git diff --name-only "$before" "$after" | grep -q "^engine/"; then echo "engine/ changed: rebuilding every engine from source"; sh terminal/build-local.sh --all; else echo "engine/ unchanged: the installed engines are still the ones built from this checkout"; fi; }; f'
+    git config alias.buildall '!sh terminal/build-local.sh --all'
+    git config alias.q4  '!sh terminal/build-local.sh'
+    git config alias.q4check '!sh terminal/build-local.sh --status'
 
 The same thing without aliases, from anywhere inside the checkout:
 
     git fetch upstream --prune && git merge upstream/main && git push origin
-    sh terminal/build-q4lite-local.sh --all      # only when the merge touched engine/
+    sh terminal/build-local.sh --all      # only when the merge touched engine/
 
 `git buildall` (or the plain line above) builds whether or not anything changed. This answers "build
 everything every time I take the latest changes". Ninja is incremental. An unchanged checkout finishes in
@@ -62,16 +62,34 @@ commits and the tags:
     comm -13 <(git ls-remote --tags origin | sed 's|.*refs/tags/||' | grep -v '\^{}' | sort) \
              <(git tag | sort)                  # empty
 
-## The Qwen4-35B-A3B engine: built here, never downloaded
+## The engine is built here, never downloaded
 
-Setup downloads the engine for this model by default. The engine is 718 MB and its name is `strata-q4-lite`.
-This PC builds it from `engine/` instead. The tool is `terminal/build-q4lite-local.sh`. It is a tracked file
-of the fork. It finds its own checkout, so it works from any folder inside it.
+Setup already carries the route, and it is the one to reach for first: `--build` ("compile the engine instead
+of using the ready-made one"). It is upstream's own flag (#6588), not a patch of this fork. With it, setup's
+step 4 compiles the engine from `engine/` and never reaches the fetch. For this model the package that is
+avoided is 718 MB and named `strata-q4-lite`.
 
-    sh terminal/build-q4lite-local.sh              # build, install, choose
-    sh terminal/build-q4lite-local.sh --all        # also the engine of every other model
-    sh terminal/build-q4lite-local.sh --no-build   # install and choose the build that is already there
-    sh terminal/build-q4lite-local.sh --status     # what setup and `strata launch` will use
+    sh setup.sh --build --yes --family qwen4-35b-a3b --model UD-IQ4_XS \
+        --data-dir /home/vl8fn/gitRepos/Strata-data --vision no
+
+The flags that keep a setup from fetching anything but the weights: `--family` and `--model` choose the model,
+`--data-dir` names the folder that already holds them, `--vision no` skips the 0.9 GB picture reader
+(`mmproj…gguf` - model data, not an engine), and `--yes` accepts the recommended answers. `sh setup.sh --help`
+lists the rest. The token is `--vision no`: argparse refuses `off` (`terminal/setup.py:17498` offers `yes`,
+`no`, `none`, `gpu`, `cpu`).
+
+A fresh checkout builds the shape engine of any family the same way: `build_shape_engine` takes `hy4`,
+`inkling2`, `ling32`, `glimmer`, `nemochonk` and the q4_lite geometry. One run with `STRATA_ENGINE_SOURCE=feed`
+takes the signed package instead, for a PC that wants the feed's engine rather than the local build.
+
+After a setup, when the engines must be rebuilt but setup is not wanted again, the fork's script does the same
+compile plus the install and the pin in one command. It is a tracked file of the fork and finds its own
+checkout, so it works from any folder inside it.
+
+    sh terminal/build-local.sh              # build, install, choose
+    sh terminal/build-local.sh --all        # also the engine of every other model
+    sh terminal/build-local.sh --no-build   # install and choose the build that is already there
+    sh terminal/build-local.sh --status     # what setup and `strata launch` will use
     git q4                                         # the same as the first line (alias, see above)
     git buildall                                   # the same as --all
     git q4check                                    # the same as --status
@@ -118,27 +136,27 @@ the second engine. It is there so that one command after a sync leaves no engine
 
 The refusal is a rule, not a list. `fork_engine_source.refuses()` says yes for anything
 `shape_engine.shape_of_component()` recognises. So every shape's engine feed entry is closed here without
-editing the fork. For a shape that `build-q4lite-local.sh --all` does not compile, the model is offered and
+editing the fork. For a shape that `build-local.sh --all` does not compile, the model is offered and
 then stopped with the build line. It is never downloaded.
 
 v0.2.37 brings one such shape: NemoChonk. Its family file is `terminal/strata_control/nemochonk_family.py`.
 Its shape is `nemochonk`, its component is `strata-nemochonk`, and its program is `strata-nemochonk`. Its engine
-is in the tree (`engine/src/nemochonk`, CMake target `strata-nemochonk`). It sits behind
-`-DSTRATA_BUILD_NEMOCHONK=ON`. That option is OFF in the root build. So neither of this PC's two builds
-compiles it. Its own CUDA list names `sm_75`, so the TITAN RTX is not the obstacle. A third build folder, a
-`shape:nemochonk` local package and its pin are needed. Serving it also needs `STRATA_NEMOCHONK_BACKENDS=cuda`.
-`nemochonk_family.engine_offered()` asks the loaded feed for a `strata-nemochonk` row of this platform and backend.
-The row is worth nothing here because the download of it is refused. Not measured: no NemoChonk run on this PC.
+is in the tree (`engine/src/nemochonk`, CMake target `strata-nemochonk`), built standalone the way glimmer is:
+`build-local.sh --nemochonk` (and `--all`) compiles it into `terminal/engine-nemochonk` and installs +
+pins it as a `shape:nemochonk` local package, and setup's `build_shape_engine` compiles it when the engine is
+missing and the download is refused. Its own CUDA list names `sm_75`, so the TITAN RTX builds it: `strata-nemochonk
+0.1.94` for sm_75, 52s, pinned at `shapes/nemochonk/engine/0.1.94-linux-x86_64-cuda-local`. Serving it also needs
+`STRATA_NEMOCHONK_BACKENDS=cuda`. `nemochonk_family.engine_offered()` asks the loaded feed for a
+`strata-nemochonk` row of this platform and backend; the row is worth nothing here because the download of it is
+refused, and the local build is what fills that gap. Not measured: no NemoChonk model run on this PC yet.
 
 The refusal is one call, and it covers all of them. Run it in `terminal/`:
 
     cd terminal && python -c "from strata_control import fork_engine_source as f; print([f.refuses(s) for s in ('engine','app','strata-q4-lite','strata-inkling','strata-hy4','strata-ling32','strata-nemochonk','control')])"
     # [True, True, True, True, True, True, True, False]
 
-`setup.py --build` is the route the refusal line offers. It stops short of NemoChonk.
-`build_shape_engine` (terminal/setup.py:10601) takes only `hy4`, `inkling2`, `ling32` and the q4_lite
-geometry. So `--build` compiles those and not `strata-nemochonk`. For NemoChonk the choices are the
-third build folder above, or one run with `STRATA_ENGINE_SOURCE=feed` to take the package anyway.
+`sh setup.sh --build` is the route the refusal line offers, and it reaches every shape above (the lead section
+at the top of this file). What is left in this section is the one shape the two build folders used to miss.
 
 `q4_mid`, `q4_big` and `q4_deep` geometry headers exist under `engine/include/strata/core/geometries/`.
 `shape_engine.SHAPE_RE` names `q4_mid` as an example. But no Control family or feed model uses them in v0.2.37.
@@ -165,6 +183,13 @@ no screen wizard, no interactive monitor and no desktop app. So this fork delete
 
 What stays is what this PC uses: `setup.py`, `strata launch` with flags, `serve/` (API, web page, the same
 key), `strata status`, `strata logs`, `strata components`, the Control plane, the engine build and its tests.
+
+The screens were weighed again on 2026-12-25 and stay out. Bringing them back means 44 test files, the
+portable monitor chain (`tools/packaging/monitor_bundle.py`, its smoke tools, its CI job) and `textual` in the
+runtime, and the check does not finish: driving the config snapshot's TUI steps hung - 13 minutes in this
+checkout, 15 in a clean `upstream/main` worktree, no answer from
+`terminal/tests/snapshot/test_drafting_round_trip.py`. Nothing in this PC's path needs a screen: setup's
+`--build`, `strata launch` with flags and `strata monitor --once` are the same decisions in lines.
 
 The fork edited the files that stay. It did not delete them:
 
@@ -232,8 +257,7 @@ line of any test that imports a deleted module or names a deleted path. It also 
 
 The rule in `shape_engine.ensure()` (setup step 4, and `strata launch`) is one comparison. It compares the newest
 package of the shape that is installed against the feed's newest for this PC. It fetches when nothing is
-installed, or the feed is newer. The pin does not change that choice. Neither does the fork's `--build` hunk.
-Numbers from 2026-12-09: the feed offers `0.1.77` (717,974,995 bytes), this PC has `0.1.78`. So the answer is
+installed, or the feed is newer. The pin does not change that choice, and neither does `--build`. Numbers from 2026-12-09: the feed offers `0.1.77` (717,974,995 bytes), this PC has `0.1.78`. So the answer is
 "current" and 0 bytes.
 
 Since 2026-12-17 that comparison is the least of it: the fork refuses the package before a byte is
@@ -255,25 +279,14 @@ installed engine keeps serving. So a 718 MB request means one of:
 - the run looked in a different folder: `STRATA_COMPONENTS_DIR` set, or setup started by another user
   (`sudo ./setup.sh` reads that user's folder).
 
-Two ways to build it here, and either is enough:
+Both build routes are in the section at the top of this file: `sh setup.sh --build ...` (setup's own step 4)
+and `sh terminal/build-local.sh` (the script, for a rebuild with no setup run). Either one is enough,
+and neither leaves a fetch behind: with `--build`, `shape_engine_step` returns the build and never reaches
+`shape_engine_fetch`.
 
-    sh terminal/build-q4lite-local.sh      # the script; needs no change to setup.py
-    sh setup.sh --build ...                # setup's own step 4 (the fork's setup.py hunk)
-
-Set up in one line, with nothing fetched but the model weights:
-
-    sh setup.sh --build --yes --family qwen4-35b-a3b --model UD-IQ4_XS \
-        --data-dir /home/vl8fn/gitRepos/Strata-data --vision off
-
-`--build` compiles the Strata engine and, for this shape, the q4_lite `strata` from `engine/`
-(`build_shape_engine` and `shape_engine_step` in `terminal/setup.py`: with `--build`, step 4 returns
-the build and never reaches `shape_engine_fetch`). `--data-dir` names the folder that already holds the
-weights, so the model is not fetched either. If you leave out `--vision off`, setup also asks for the 0.9 GB
-picture reader (`mmproj…gguf`). That is model data, not an engine.
-
-`--build` compiles the engine of the model's shape and stops before the component path. So it covers the
-Unsloth GGUF tiers (`UD-*`, `q2_0` .. `q8_0`). A `.strata` tier (`Compact`, `Balanced`, `Ultra`) goes
-through the component instead. Since v0.2.33 that costs nothing here: the owner's one-engine
+What `--build` does not cover: it compiles the engine of the model's shape and stops before the component
+path, so it is the Unsloth GGUF tiers (`UD-*`, `q2_0` .. `q8_0`) it serves. A `.strata` tier (`Compact`,
+`Balanced`, `Ultra`) goes through the component instead. Since v0.2.33 that costs nothing here: the owner's one-engine
 decision (2026-12-14) runs every `.strata` tier on the q4_lite `strata` on CUDA, SYCL and Metal. That
 package holds `strata` alone (`qwen4_family.PACKAGE_PROGRAMS`). Since v0.2.34 (2026-12-16) the same is
 true of AMD and of every other Qwen4 case: the standalone host `strata-q4-lite` is in no package on any
@@ -327,7 +340,7 @@ the pinned build. Nothing is fetched: `ensure()` is refused the package and the 
 running, with the build line in its place. Rebuild (`git q4`, or `git buildall` for both engines), or
 stay ahead of the feed:
 
-    VERSION=0.1.99 sh terminal/build-q4lite-local.sh --no-build
+    VERSION=0.1.99 sh terminal/build-local.sh --no-build
 
 ## The run config
 
@@ -339,7 +352,7 @@ from the same build.
 ## When something is wrong
 
 - `git q4check` prints why nothing usable is found. It gives the same reasons `resolve()` gives.
-- The choice is lost, or the package was pruned: run `sh terminal/build-q4lite-local.sh --no-build`. It installs and
+- The choice is lost, or the package was pruned: run `sh terminal/build-local.sh --no-build`. It installs and
   chooses the package again. `shape_engine._prune` keeps the two newest packages of a shape. So remove fetched
   ones: `sh terminal/bin/strata components remove <version> --family shape:q4_lite`.
 - The `.strata` tiers and the GGUF builds run on the same `strata` here since v0.2.33 (one-engine
@@ -463,7 +476,7 @@ from the same build.
     LOCAL.md                                       these notes                 keep: this fork's notes
     engine/cmake/strata_gpu_engine.cmake           the link fix above          keep: needed to build
     engine/src/kernels/cuda/qsa_decode_attn.cu     the pre75 probe's args      keep: nvcc 13.3 needs them
-    terminal/build-q4lite-local.sh                 build, install, pin         keep: how the engine is built here
+    terminal/build-local.sh                 build, install, pin         keep: how the engine is built here
     terminal/strata_control/fork_engine_source.py  the fork's own rule         keep: nothing to resolve, no upstream file
     terminal/strata_control/updater.py             the guard in `_download`    keep: where an engine download starts
     terminal/conftest.py                           `STRATA_ENGINE_SOURCE=feed`  keep: upstream's update tests need their downloads
@@ -476,13 +489,13 @@ from the same build.
     terminal/tests/snapshot/{matrix,driver,test_config_snapshot,report}.py     two entry points, no Node
     terminal/data/settings-register.json           regenerated                 keep: the register names the code
     docs/brand/, docs/README.md, docs/MEDIA_KIT.md, README.md, docs/lang/*      the logo's new place
-    terminal/setup.py                              `--build` for q4_lite       optional now
+    terminal/setup.py                              `--build` for the shapes    optional now
     terminal/tests/terminal/test_q4_programs.py    the tests of that           optional now
     terminal/tests/terminal/ (about 40 files)      app and screen halves out   keep: what is left still checks it
     terminal/tests/terminal/test_fork_no_ui_tests.py  a sync's coupling guard  keep: it names what came back
 
 Nothing goes back to upstream (see the rule below), so a sync only has to keep these. The last two are
-covered by `terminal/build-q4lite-local.sh`, which needs no change to `setup.py`. Dropping them
+covered by `terminal/build-local.sh`, which needs no change to `setup.py`. Dropping them
 leaves eight tracked files: the rule, these notes, the cmake fix, the build script, the check script, the
 policy file, the guard and the test line.
 

@@ -6,12 +6,12 @@
 cd "$(dirname "$0")" || exit 1
 # the Terminal's sources and everything setup writes live in terminal/ (0.2.16 layout); an older clone's .venv moves there once
 if [ -f terminal/setup.py ]; then
-  [ -e terminal/.venv ] || { [ -x .venv/bin/python ] && mv .venv terminal/.venv; }
+  [ -e terminal/.venv ] || { if [ -x .venv/bin/python ]; then mv .venv terminal/.venv || exit 1; fi; }
   cd terminal || exit 1
 fi
 # A bundled Python runtime (the python/ folder of the terminal archive) is used when it is there: nothing to find,
 # install or download. (./setup.sh --setup, --update)
-if [ -x python/bin/python3 ]; then
+if [ -x python/bin/python3 ] && [ -f setup.py ]; then
   PYTHONNOUSERSITE=1; export PYTHONNOUSERSITE
   unset PYTHONHOME PYTHONPATH
   exec python/bin/python3 setup.py "$@"
@@ -21,6 +21,11 @@ fi
 ok_py() { "$1" -c 'import sys, venv, ensurepip; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; }
 # a .venv from an earlier run that failed half-way has a python but no pip: start it again
 if [ -x .venv/bin/python ] && ! .venv/bin/python -m pip --version >/dev/null 2>&1; then
+  rm -rf .venv
+fi
+# a .venv left over with no bin/python at all (e.g. an interrupted creation) would otherwise be the target of a
+# fresh `python -m venv .venv`, leaving its stale contents behind
+if [ -e .venv ] && [ ! -x .venv/bin/python ]; then
   rm -rf .venv
 fi
 if [ ! -x .venv/bin/python ]; then
@@ -42,8 +47,10 @@ if [ ! -x .venv/bin/python ]; then
     done
   fi
   # macOS: the system Python is 3.9; a standalone Python 3.12 goes into .python (no sudo, no Homebrew; pinned)
-  if [ -z "$PY" ] && [ "$(uname -s)" = Darwin ]; then
-    if [ ! -x .python/python/bin/python3 ]; then
+  # The pinned standalone build is aarch64-only: on x86_64 fall through to the package-manager path below.
+  if [ -z "$PY" ] && [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
+    if ! ok_py .python/python/bin/python3; then
+      rm -rf .python
       PBS="https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.12.15%2B20261009-aarch64-apple-darwin-install_only.tar.gz"
       echo "Python 3.10+ is needed; downloading a standalone Python 3.12 into .python (25 MB) ..."
       mkdir -p .python && curl -fL --retry 3 -o .python/python.tar.gz "$PBS" || { echo "could not download Python"; exit 1; }
@@ -51,8 +58,14 @@ if [ ! -x .venv/bin/python ]; then
         rm -f .python/python.tar.gz; echo "the Python download does not match its pinned SHA-256"; exit 1
       fi
       tar xzf .python/python.tar.gz -C .python && rm -f .python/python.tar.gz
+      if ok_py .python/python/bin/python3; then
+        PY=.python/python/bin/python3
+      else
+        echo "the downloaded standalone Python does not run"
+      fi
+    else
+      PY=.python/python/bin/python3
     fi
-    PY=.python/python/bin/python3
   fi
   if [ -z "$PY" ]; then
     echo "Python 3.10+ with venv is needed; installing it (sudo will ask for your password) ..."

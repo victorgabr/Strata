@@ -1,20 +1,22 @@
 #!/bin/sh
-# terminal/build-q4lite-local.sh - the Qwen4-35B-A3B engine: compiled from this checkout and installed
+# terminal/build-local.sh - the Qwen4-35B-A3B engine: compiled from this checkout and installed
 # as the engine setup and `strata launch` use. No engine download.
 # This file is part of the fork (a tracked file), so a sync with upstream keeps it: upstream has no
 # file at this path, so the merge never touches it. The engine that is built here and the pin that
 # points at it go to Strata's own data folder, ~/.local/share/strata/components/, which git also never
 # touches. Nothing outside the checkout and Strata's data folder is written.
 #
-#   sh terminal/build-q4lite-local.sh                # build terminal/engine-q4_lite, install, pin
-#   sh terminal/build-q4lite-local.sh --all          # EVERY engine of this checkout: the q4_lite shape
-#                                                      engine, the main one (terminal/engine-main) and
-#                                                      strata-glimmer (terminal/engine-glimmer)
-#   sh terminal/build-q4lite-local.sh --glimmer      # only the Muse-Glimmer engine (strata-glimmer)
-#   sh terminal/build-q4lite-local.sh --no-build     # install + pin the build that is already there
-#   sh terminal/build-q4lite-local.sh --status       # what setup and `strata launch` will use, and the pin
-#   VERSION=0.1.99 sh terminal/build-q4lite-local.sh --no-build   # stay ahead of the release feed
-#   CUDA_ARCHS=75 JOBS=4 sh terminal/build-q4lite-local.sh       # the arch must name this PC's card
+#   sh terminal/build-local.sh                # build terminal/engine-q4_lite, install, pin
+#   sh terminal/build-local.sh --all          # EVERY engine of this checkout: the q4_lite shape
+#                                                      engine, the main one (terminal/engine-main),
+#                                                      strata-glimmer (terminal/engine-glimmer) and
+#                                                      strata-nemochonk (terminal/engine-nemochonk)
+#   sh terminal/build-local.sh --glimmer      # only the Muse-Glimmer engine (strata-glimmer)
+#   sh terminal/build-local.sh --nemochonk    # only the NemoChonk engine (strata-nemochonk)
+#   sh terminal/build-local.sh --no-build     # install + pin the build that is already there
+#   sh terminal/build-local.sh --status       # what setup and `strata launch` will use, and the pin
+#   VERSION=0.1.99 sh terminal/build-local.sh --no-build   # stay ahead of the release feed
+#   CUDA_ARCHS=75 JOBS=4 sh terminal/build-local.sh       # the arch must name this PC's card
 #
 # --all also builds the default-geometry engine and installs it as a local, unsigned engine package
 # (strata_control/local_engine.py add_build, the same path as `strata components add-build`), pinned as
@@ -56,6 +58,7 @@ REPO=${STRATA_REPO:-$HERE}
 BUILD_DIR=${BUILD_DIR:-$REPO/terminal/engine-q4_lite}
 MAIN_DIR=${MAIN_DIR:-$REPO/terminal/engine-main}
 GLIMMER_DIR=${GLIMMER_DIR:-$REPO/terminal/engine-glimmer}
+NEMOCHONK_DIR=${NEMOCHONK_DIR:-$REPO/terminal/engine-nemochonk}
 CUDA_ARCHS=${CUDA_ARCHS:-75}
 JOBS=${JOBS:-4}
 NVCC=${NVCC:-}
@@ -65,20 +68,23 @@ CHOOSE=1
 STATUS=0
 MAIN=0
 GLIMMER=0
+NEMOCHONK=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-build) BUILD=0; shift ;;
         --no-choose) CHOOSE=0; shift ;;
         --status) STATUS=1; BUILD=0; CHOOSE=0; shift ;;
-        --all) MAIN=1; GLIMMER=1; shift ;;
+        --all) MAIN=1; GLIMMER=1; NEMOCHONK=1; shift ;;
         --glimmer) GLIMMER=1; shift ;;
+        --nemochonk) NEMOCHONK=1; shift ;;
         --arch) CUDA_ARCHS=$2; shift 2 ;;
         --build-dir) BUILD_DIR=$2; shift 2 ;;
         --main-dir) MAIN_DIR=$2; shift 2 ;;
         --glimmer-dir) GLIMMER_DIR=$2; shift 2 ;;
+        --nemochonk-dir) NEMOCHONK_DIR=$2; shift 2 ;;
         --repo) REPO=$2; shift 2 ;;
-        *) echo "usage: $0 [--all] [--glimmer] [--no-build] [--no-choose] [--status] [--arch 75[,89]] [--build-dir DIR] [--main-dir DIR] [--glimmer-dir DIR] [--repo DIR]" >&2; exit 2 ;;
+        *) echo "usage: $0 [--all] [--glimmer] [--nemochonk] [--no-build] [--no-choose] [--status] [--arch 75[,89]] [--build-dir DIR] [--main-dir DIR] [--glimmer-dir DIR] [--nemochonk-dir DIR] [--repo DIR]" >&2; exit 2 ;;
     esac
 done
 [ -f "$REPO/terminal/setup.py" ] || { echo "$REPO is not a Strata checkout (no terminal/setup.py)" >&2; exit 2; }
@@ -102,7 +108,7 @@ try:
     print(f"setup and `strata launch` will use: {chosen.version}  {chosen.exe}")
 except ec.EngineMissing as exc:
     print(f"nothing usable: {exc}")
-    print("fix: sh terminal/build-q4lite-local.sh --no-build   (installs the build and pins it)")
+    print("fix: sh terminal/build-local.sh --no-build   (installs the build and pins it)")
 
 root = ec.components_dir()
 print()
@@ -166,10 +172,29 @@ if [ "$BUILD" = 1 ]; then
         echo "== building strata-glimmer ($JOBS jobs)"
         cmake --build "$GLIMMER_DIR" --target strata-glimmer -j "$JOBS"
     fi
+    if [ "$NEMOCHONK" = 1 ]; then
+        # strata-nemochonk (Mistral 5 NemoChonk-Nano-95B-A7B): the program the release ships is the `ncx` pack
+        # runtime copied under the name strata-nemochonk (tools/packaging/nemochonk/build.py: cmake_target) - it
+        # loads the .strata packs and the GSQ-RCO GGUF builds and takes their flags (--serve, --ram-gib, --vram-gib,
+        # --vision ...).  The tree's `strata-nemochonk` target is the PR #10138 engine (nc_main.cpp), which exits 2
+        # on those flags.  Standalone from engine/src/nemochonk; the CMakeLists enables CUDA itself and names sm_75,
+        # so -DCMAKE_CUDA_ARCHITECTURES names this PC's card; native CUDA only.
+        echo "== configuring $NEMOCHONK_DIR (strata-nemochonk, CUDA sm_$(echo "$CUDA_ARCHS" | tr ',' ' '))"
+        # shellcheck disable=SC2086
+        cmake -S "$REPO/engine/src/nemochonk" -B "$NEMOCHONK_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCHS" \
+            -DCMAKE_BUILD_RPATH='$ORIGIN' -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_SKIP_BUILD_RPATH=OFF \
+            $CMAKE_CUDA_COMPILER
+        echo "== building the ncx pack runtime, installed as strata-nemochonk ($JOBS jobs)"
+        cmake --build "$NEMOCHONK_DIR" --target ncx -j "$JOBS"
+        cp "$NEMOCHONK_DIR/ncx" "$NEMOCHONK_DIR/strata-nemochonk"   # the release recipe: the ncx binary is copied under the program name
+    fi
 fi
 
 install_shape_engine() {
-# $1 = build dir, $2 = shape (q4_lite, glimmer). Installs the build as a local, unsigned shape engine
+# $1 = build dir, $2 = shape (q4_lite, glimmer, nemochonk). Installs the build as a local, unsigned shape engine
 # component and pins it, so setup step 4 and `strata launch` read it as current and download nothing.
 cd "$REPO/terminal"
 CUDA_ARCHS="$CUDA_ARCHS" VERSION="$VERSION" CHOOSE="$CHOOSE" STRATA_SHAPE="$2" "$PY" - "$1" <<'PY'
@@ -222,7 +247,7 @@ manifest = {"schema_version": 2, "id": se.component_id(SHAPE), "name": se.compon
             "files": [{"path": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
                        "bytes": p.stat().st_size} for p in files],
             "signature": None, "local": True,
-            "notes": "built on this computer from a Strata checkout (terminal/build-q4lite-local.sh); not signed by Strata"}
+            "notes": "built on this computer from a Strata checkout (terminal/build-local.sh); not signed by Strata"}
 
 place = ec.engine_dir(se.root(SHAPE))
 name = f"{version}-{manifest['platform']}-{backend}-local"
@@ -272,6 +297,11 @@ if [ "$GLIMMER" = 1 ]; then
 echo
 echo "== the Muse-Glimmer engine: install and pin $GLIMMER_DIR"
 install_shape_engine "$GLIMMER_DIR" glimmer
+fi
+if [ "$NEMOCHONK" = 1 ]; then
+echo
+echo "== the NemoChonk engine: install and pin $NEMOCHONK_DIR"
+install_shape_engine "$NEMOCHONK_DIR" nemochonk
 fi
 
 if [ "$MAIN" = 1 ]; then

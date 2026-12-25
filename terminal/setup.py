@@ -10718,14 +10718,129 @@ def shape_engine_cuda_defs(gpu: dict, toolkit, yes: bool) -> list:
                                *toolkit_root_defs(nvcc)])
 
 
+def _install_shape_engine_component(shape: str, built: Path, build_dir: Path, gpu: dict, hip: bool,
+                                    backend: str, exe_name: str, build_record: Path) -> Path | None:
+    """Install a locally compiled shape engine as a local, unsigned component package
+    (<components>/shapes/<shape>/engine/<version>-<platform>-<backend>-local) and pin it, so
+    shape_engine.find(), the next setup and launch reuse it instead of rebuilding. Returns the
+    package dir on success, None on any failure (the caller keeps the home()/engine-<shape> install).
+    A failed pin keeps the package: a model already serving keeps its engine (SwitchBusy)."""
+    try:
+        from strata_control import engine_component as ec
+        from strata_control import shape_engine as se
+        from strata_control.targets import host_platform
+
+        try:
+            done = subprocess.run([str(built), "--version"], capture_output=True, text=True,
+                                  errors="replace", timeout=120)
+            text = done.stdout or ""
+        except Exception:                                      # noqa: BLE001 - probe failure falls back to source_version()
+            text = ""
+        m = re.search(r"\d+\.\d+\.\d+", text)
+        version = m.group(0) if m else ""
+        if not version:
+            try:
+                version = source_version() or ""
+            except Exception:                                  # noqa: BLE001 - no version to name the package
+                version = ""
+        if not version or version == "0":
+            warn(f"  the {shape} engine did not name a version: keeping the home install")
+            return None
+
+        if backend == "cuda":
+            raw = gpu.get("archs") if isinstance(gpu, dict) else None
+            if not raw and isinstance(gpu, dict) and gpu.get("arch") is not None:
+                raw = [gpu["arch"]]
+            if isinstance(raw, str):
+                raw = re.split(r"[;,\s]+", raw)
+            archs = []
+            for item in raw or []:
+                text_a = str(item).strip()
+                if text_a and (text_a if text_a.startswith("sm_") else f"sm_{text_a}") not in archs:
+                    archs.append(text_a if text_a.startswith("sm_") else f"sm_{text_a}")
+        elif backend == "hip":
+            raw = gpu.get("archs") if isinstance(gpu, dict) else None
+            if not raw and isinstance(gpu, dict) and gpu.get("arch") is not None:
+                raw = [gpu["arch"]]
+            if isinstance(raw, str):
+                raw = re.split(r"[;,\s]+", raw)
+            archs = []
+            for item in raw or []:
+                text_a = str(item).strip()
+                if text_a and (text_a if text_a.startswith("gfx") else f"gfx{text_a}") not in archs:
+                    archs.append(text_a if text_a.startswith("gfx") else f"gfx{text_a}")
+        else:                                                 # metal: no arch list
+            archs = []
+
+        lib_re = re.compile(r"\.(so(\.\d+)*|dll|dylib)$", re.IGNORECASE)
+        sources = [built]
+        try:
+            beside = sorted(p for p in built.parent.iterdir()
+                            if p.is_file() and p != built and lib_re.search(p.name))
+        except OSError:
+            beside = []
+        sources += beside
+        record = built.parent / "BUILD.json"
+        if not record.is_file() and build_record.is_file():
+            record = build_record
+        if record.is_file() and record not in sources:
+            sources.append(record)
+
+        def _sha256(path: Path) -> str:
+            digest = hashlib.sha256()
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1 << 20), b""):
+                    digest.update(block)
+            return digest.hexdigest()
+
+        entries = [{"path": src.name, "sha256": _sha256(src), "bytes": src.stat().st_size} for src in sources]
+        manifest = {"schema_version": 2, "id": se.component_id(shape), "name": se.component_id(shape),
+                    "version": version, "platform": host_platform(), "backend": backend, "archs": archs,
+                    "min_driver": {}, "min_runtime": None, "build_id": f"local:{version}+local",
+                    "entrypoint": exe_name, "shape": shape, "files": entries,
+                    "signature": None, "local": True,
+                    "notes": "built on this computer from a Strata checkout (setup --build); not signed by Strata"}
+        place = ec.engine_dir(se.root(shape, ec.components_dir()))
+        name = f"{version}-{manifest['platform']}-{backend}-local"
+        final = place / name
+        place.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=".add-", dir=place))
+        try:
+            for src in sources:
+                dst = staging / src.name
+                shutil.copy2(src, dst)
+                if dst.name == exe_name:
+                    dst.chmod(0o755)
+            (staging / ec.MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+            component = ec.read_manifest(staging, se.component_id(shape))
+            ec.verify(component, full=True)
+            if final.exists():
+                shutil.rmtree(final)
+            os.replace(staging, final)
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+    except Exception as exc:                                  # noqa: BLE001 - any failure keeps the home install
+        warn(f"  the components install of the {shape} engine failed ({exc}); keeping the home install")
+        return None
+    try:
+        from strata_control import engine_library, updater
+        ctx = updater.Context(components=ec.components_dir(), source="none", trusted={},
+                              hardware=updater.detect_hardware(), serving=updater.serving_now)
+        engine_library.use_engine(ctx, engine_library.SHAPE_PREFIX + shape, name)
+    except Exception as exc:                                  # noqa: BLE001 - pin is best effort: keep the package
+        warn(f"  the {shape} engine is installed as a component but could not be pinned ({exc})")
+    return final
+
+
 def build_shape_engine(shape: str, gpu: dict, hip: bool, cuda_tk=None, yes: bool = False) -> Path | None:
     """Compile a shape engine (`hy4` -> `strata-hy4`, `inkling2` -> `strata-inkling`, `q4_lite` -> `strata` at the q4_lite
-    geometry, `glimmer` -> `strata-glimmer`) locally from `engine/` when `--build` is passed (#6588), or when this fork
-    needs it and refuses the feed's engine download (shape_engine_step).
+    geometry, `glimmer` -> `strata-glimmer`, `nemochonk` -> `strata-nemochonk`) locally from `engine/` when `--build`
+    is passed (#6588), or when this fork needs it and refuses the feed's engine download (shape_engine_step).
     Returns the installed engine directory containing the built executable + `BUILD.json`, or None if unsupported."""
     from strata_control import shape_engine
     if shape not in (shape_engine.HY4_SHAPE, shape_engine.INKLING_SHAPE, shape_engine.LING32_SHAPE,
-                     shape_engine.GLIMMER_SHAPE, qwen4_family.SHAPE):
+                     shape_engine.GLIMMER_SHAPE, shape_engine.NEMOCHONK_SHAPE, qwen4_family.SHAPE):
         return None
     src = engine_src()
     if not (src / "CMakeLists.txt").is_file():
@@ -10740,7 +10855,7 @@ def build_shape_engine(shape: str, gpu: dict, hip: bool, cuda_tk=None, yes: bool
     ninja = shutil.which("ninja")
     # strata-glimmer builds standalone from engine/src/glimmer, exactly the release recipe (tools/packaging/glimmer/build.py);
     # every other shape configures the whole engine/ tree.
-    config_src = src / "src" / "glimmer" if shape == shape_engine.GLIMMER_SHAPE else src
+    config_src = src / "src" / shape if shape in (shape_engine.GLIMMER_SHAPE, shape_engine.NEMOCHONK_SHAPE) else src
     cfg_cmd = [cmake, "-S", str(config_src), "-B", str(build_dir), "-DCMAKE_BUILD_TYPE=Release"]
     if ninja:
         cfg_cmd += ["-G", "Ninja"]
@@ -10775,6 +10890,19 @@ def build_shape_engine(shape: str, gpu: dict, hip: bool, cuda_tk=None, yes: bool
             cfg_cmd += ["-DCMAKE_BUILD_RPATH=$ORIGIN", "-DCMAKE_INSTALL_RPATH=$ORIGIN",
                         "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON", "-DCMAKE_SKIP_BUILD_RPATH=OFF"]
         target = "strata-glimmer"
+    elif shape == shape_engine.NEMOCHONK_SHAPE:
+        # strata-nemochonk (Mistral 5 NemoChonk-Nano-95B-A7B): the release ships the `ncx` pack runtime under the
+        # program name (tools/packaging/nemochonk/build.py: cmake_target) - it loads the .strata packs and the
+        # GSQ-RCO GGUF builds and takes their flags (--serve, --ram-gib, --vram-gib, --vision ...); the tree's own
+        # `strata-nemochonk` target is the PR #10138 engine (nc_main.cpp), which exits 2 on those flags.  Built
+        # standalone from engine/src/nemochonk (config_src above); its CMakeLists enables CUDA itself and names
+        # sm_75, so it needs this PC's CUDA archs and no HIP/CUDA toggles (the same flags the release recipe uses).
+        cfg_cmd += [*shape_engine_cuda_defs(gpu, cuda_tk, yes)]
+        if not hip and sys.platform != "darwin":
+            cfg_cmd += ["-DCMAKE_BUILD_RPATH=$ORIGIN", "-DCMAKE_INSTALL_RPATH=$ORIGIN",
+                        "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON", "-DCMAKE_SKIP_BUILD_RPATH=OFF"]
+        nc_cml = config_src / "CMakeLists.txt"
+        target = "ncx" if nc_cml.is_file() and "add_executable(ncx " in nc_cml.read_text(encoding="utf-8", errors="replace") else "strata-nemochonk"
     else:
         cfg_cmd += ["-DSTRATA_BUILD_INKLING=ON", "-DSTRATA_BUILD_HY4=OFF", "-DSTRATA_BUILD_TESTS=OFF"]
         if hip:
@@ -10787,6 +10915,12 @@ def build_shape_engine(shape: str, gpu: dict, hip: bool, cuda_tk=None, yes: bool
     say(f"  compiling {target} locally (--build) in {build_dir} ...")
     run(cfg_cmd)
     run([cmake, "--build", str(build_dir), "--target", target, "--config", "Release"])
+    if shape == shape_engine.NEMOCHONK_SHAPE and target != exe_name:
+        for cand in (build_dir / target, build_dir / (target + ".exe"),
+                     build_dir / "Release" / target, build_dir / "Release" / (target + ".exe")):
+            if cand.is_file():                      # the release recipe: the ncx binary is copied under the program name
+                shutil.copy2(cand, build_dir / exe_name)
+                break
     built = None
     for cand in (build_dir / exe_name, build_dir / "Release" / exe_name,
                  build_dir / "src" / "inkling2" / exe_name, build_dir / "src" / "inkling2" / "Release" / exe_name,
@@ -10805,6 +10939,11 @@ def build_shape_engine(shape: str, gpu: dict, hip: bool, cuda_tk=None, yes: bool
             "source": "local", "shape": shape, "entrypoint": exe_name}
     (out_dir / "BUILD.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     ok(f"built {target} locally: {dst}")
+    pkg = _install_shape_engine_component(shape, built, build_dir, gpu, hip, meta["backend"], exe_name,
+                                         out_dir / "BUILD.json")
+    if pkg is not None:
+        ok(f"installed the {shape} engine as a local component: {pkg}")
+        return pkg
     return out_dir
 
 
@@ -10828,7 +10967,7 @@ def shape_engine_step(a, gpu, vision, *, hip: bool = False, cuda_tk=None):
     llama = llama_cpp_if_here()
     from strata_control import fork_engine_source, shape_engine
     buildable = shape in (shape_engine.HY4_SHAPE, shape_engine.INKLING_SHAPE, shape_engine.LING32_SHAPE,
-                          shape_engine.GLIMMER_SHAPE, qwen4_family.SHAPE)
+                          shape_engine.GLIMMER_SHAPE, shape_engine.NEMOCHONK_SHAPE, qwen4_family.SHAPE)
     want_build = getattr(a, "build", False) and not CONTROL
     # This fork compiles engines here and refuses the feed's engine download. A missing engine would stop setup at the
     # refusal, so compile it instead. STRATA_ENGINE_SOURCE=feed turns the refusal off, so that opt-in still fetches.
@@ -10840,13 +10979,21 @@ def shape_engine_step(a, gpu, vision, *, hip: bool = False, cuda_tk=None):
             say(f"  no {shape_engine.shown(shape, SHAPE_ENGINE.get('title'))} engine is installed here and this Strata does not download one: compiling it from engine/ ...")
         # the .strata tiers name the standalone host (install_qwen4 sets SHAPE_ENGINE["program"]): --build only compiles the
         # `strata` the Unsloth GGUF builds run on, so a .strata tier keeps fetching the component (it carries strata-q4-lite)
-        if (shape in (shape_engine.HY4_SHAPE, shape_engine.INKLING_SHAPE, shape_engine.LING32_SHAPE, shape_engine.GLIMMER_SHAPE)
+        if (shape in (shape_engine.HY4_SHAPE, shape_engine.INKLING_SHAPE, shape_engine.LING32_SHAPE, shape_engine.GLIMMER_SHAPE,
+                      shape_engine.NEMOCHONK_SHAPE)
                 or (shape == qwen4_family.SHAPE and not SHAPE_ENGINE.get("program"))):
             eng = build_shape_engine(shape, gpu, hip, cuda_tk, getattr(a, "yes", False))
             if eng is not None:
-                exe_path = eng / shape_engine.exe_name(shape)
-                SHAPE_ENGINE["local_exe"] = str(exe_path)
-                meta = json.loads((eng / "BUILD.json").read_text(encoding="utf-8"))
+                manifest_path = eng / engine_component.MANIFEST
+                if manifest_path.is_file():
+                    # A components install: find()/launch reuse it, so the run config names the component, not a local path.
+                    SHAPE_ENGINE.pop("local_exe", None)
+                    meta = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    meta["source"] = "local"
+                else:
+                    exe_path = eng / shape_engine.exe_name(shape)
+                    SHAPE_ENGINE["local_exe"] = str(exe_path)
+                    meta = json.loads((eng / "BUILD.json").read_text(encoding="utf-8"))
                 lib_dirs = cuda_lib_dirs(cuda_tk) if (not hip and not sys.platform == "darwin") else []
                 return llama, eng, meta, lib_dirs, gpu, "none"
         elif shape == qwen4_family.SHAPE:

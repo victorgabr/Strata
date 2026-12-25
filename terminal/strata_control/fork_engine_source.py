@@ -1,7 +1,7 @@
 """This fork compiles its engines here; the feed's ready-made engine packages are refused.
 
 Upstream hands out engine binaries through the signed update feed. This PC builds them instead:
-`terminal/build-q4lite-local.sh --all` compiles the q4_lite `strata` and the default-geometry `strata`
+`terminal/build-local.sh --all` compiles the q4_lite `strata` and the default-geometry `strata`
 from `engine/`, installs each as a local package (`"local": true`) and pins it, so `setup` step 4 and
 `strata launch` compare versions, read the engine as current, and fetch nothing (LOCAL.md).
 
@@ -42,7 +42,7 @@ def line(label: str, state_name: str = MAIN_STATE) -> str:
                 "(serve) and the Terminal's commands over the network. "
                 "One download anyway: STRATA_ENGINE_SOURCE=feed")
     return (f"this Strata compiles its engines here, so {label} was not downloaded. "
-            "Build them with `sh terminal/build-q4lite-local.sh --all` (the Qwen4 engine and the engine of every "
+            "Build them with `sh terminal/build-local.sh --all` (the Qwen4 engine and the engine of every "
             "other model), or let setup compile the engine of the model's shape with `--build`. "
             "One download anyway: STRATA_ENGINE_SOURCE=feed")
 
@@ -51,5 +51,5 @@ def plan_line() -> str:
     """The sentence `strata launch --plan` adds when a model has no engine installed here: this fork does not
     promise a download, it names the build. (The download itself is refused in `updater._download`.)"""
     return ("No engine for this model is installed here, and this Strata does not fetch one: build it with "
-            "`sh terminal/build-q4lite-local.sh --all`, or let setup compile the engine of the model's shape "
+            "`sh terminal/build-local.sh --all`, or let setup compile the engine of the model's shape "
             "with `--build`. One download anyway: STRATA_ENGINE_SOURCE=feed")
