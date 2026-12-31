@@ -99,6 +99,7 @@ Source setup does not make an unsupported model or backend compatible. Strata's 
   app, so there is no `npm test` to run. Setup's own tests run without a GPU or downloads:
   `python tools/test_setup_<name>.py` (for example `terminal/tools/test_setup_amd.py`, `terminal/tools/test_setup_choices.py`).
 - **Pytest parallelism:** If `pytest-xdist` (pytest workers) is installed and a suite supports it, run that suite with `-n N` or the repository's `--jobs`/`JOBS` setting. Do not run a parallel-capable suite serially.
+- When updating this source checkout, run `sh setup.sh --update`. It can pull source changes, update dependencies, and refresh installed configurations without starting the model. `git buildall` only rebuilds and reinstalls local engine packages. It does not update the source or Python environment. After an engine change, run `git buildall` and `git q4check`.
 - **Before a merge run the whole check, not the folder you changed:** `python tools/check` (the steps GitHub's "Checks" workflow runs; `--list`
   names them, `--only STEP` runs one). It covers `terminal/tests` (py-tests), `terminal/serve` (py-serve), `terminal/tools` and `tools`
   (py-tools), the config snapshot, the docs checks and the CPU CMake preset, and where the toolkit is there the engine
