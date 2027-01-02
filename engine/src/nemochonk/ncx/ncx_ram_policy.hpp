@@ -1,4 +1,5 @@
-// ncx_ram_policy.hpp - Pure host RAM, Windows commit-limit (#12023), and Windows CUDA WDDM pinned-tier (#12479) sizing rules.
+// ncx_ram_policy.hpp - Pure host RAM, Windows commit-limit, and expert-residency policy rules.
+// Windows commit-limit (#12023) and Windows CUDA WDDM pinned-tier (#12479) sizing rules are below.
 // Header-only, zero GPU dependencies so unit tests cover every Windows/Linux edge case directly.
 // Copyright (c) 2026 Niko1221 and the Strata contributors, SPDX-License-Identifier: MIT.
 #pragma once
@@ -140,6 +141,13 @@ inline size_t compute_elastic_pool_restore_target(size_t requested_target,
     }
     const size_t vram_cap_target = pool_mapped + max_grow;
     return std::max(pool_mapped, std::min(target, vram_cap_target));
+}
+
+// The surplus-VRAM partial R4 cache changes raw IQ descriptors to R4 codes. TC75 accepts raw IQ only,
+// so full-resident sm_75 keeps raw IQ by default. The separate full-R4 policy and POOL mode (including
+// a 24 GB TITAN RTX) are unchanged; explicit NCX_R4_EXPERTS=1 remains an opt-in override.
+inline bool block_partial_r4_repack(int sm, bool full_residency, bool tc75_enabled, bool r4_explicit) {
+    return !r4_explicit && full_residency && sm == 75 && tc75_enabled;
 }
 
 }  // namespace ncx

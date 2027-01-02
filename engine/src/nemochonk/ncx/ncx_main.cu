@@ -4418,6 +4418,9 @@ void Engine::setup_experts() {
 #else
         if (pack.is_gguf) {
             static const bool r4_exp_env = !std::getenv("NCX_R4_EXPERTS") || std::atoi(std::getenv("NCX_R4_EXPERTS")) != 0;
+            const bool r4_explicit = std::getenv("NCX_R4_EXPERTS") != nullptr;
+            const int tc75_env = std::getenv("NCX_IQ_TC75") ? std::atoi(std::getenv("NCX_IQ_TC75")) : 1;
+            const bool block_partial_r4 = ncx::block_partial_r4_repack(arch.sm, tier.full, tc75_env != 0, r4_explicit);
             // Blackwell sm_120a Wave-2 IQ routed experts + Task 19 (P24) surplus-VRAM column-ordered W2 zero-skip.
             // Live RTX PRO 6000 Blackwell A/B proved sm120a + Task 19 W2 zero-skip beats 100% R4 (+3.0%),
             // whereas sm120a WITHOUT zero-skip loses to BF16-native nc_kernels (-5.8% IQ3_S, -11.8% IQ2_XXS);
@@ -4678,7 +4681,7 @@ void Engine::setup_experts() {
             }
             // Surplus-VRAM partial evictable R4 cache (e.g. 48 GB cards): repack hottest IQ1-IQ3 experts
             size_t r4_repacked_n = 0;
-            if (r4_exp_env && any_r4 && avail > n4 + (2ull << 30)) {
+            if (r4_exp_env && !block_partial_r4 && any_r4 && avail > n4 + (2ull << 30)) {
                 const size_t extra_cap = avail - n4 - (2ull << 30);
                 std::vector<size_t> prio;
                 prio.reserve(total_experts);
