@@ -67,9 +67,13 @@ def forbidden():
             _depth -= 1
 
 
-def require(what: str, command: str | None = None) -> None:
-    """Call before acquiring `what`; raises AcquisitionRefused where acquiring is forbidden."""
-    if is_forbidden():
+def require(what: str, command: str | None = None, *, allow_local: bool = False) -> None:
+    """Call before acquiring `what`; raises AcquisitionRefused where acquiring is forbidden.
+
+    `allow_local` is only for a command already proven to be a local preparation tool. A nested
+    start/serve guard still refuses it; the environment switch alone may be bypassed for that tool.
+    """
+    if is_forbidden() and not (allow_local and _depth == 0):
         raise AcquisitionRefused(what, command)
 
 

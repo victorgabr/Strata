@@ -73,6 +73,34 @@ class ControlModeTests(unittest.TestCase):
             S.run([sys.executable, str(tool), "--help"], check=False)
         runner.assert_called_once()
 
+    def test_local_only_mode_allows_local_preparation_but_not_acquisition(self):
+        S = self.S
+        tool = ROOT / "tools" / "iq_pack.py"
+        done = subprocess.CompletedProcess([], 0)
+        with mock.patch.object(S, "_LOCAL_PREP", True), \
+                mock.patch.dict(os.environ, {S.acquisition.ENV: "1"}):
+            with mock.patch.object(S.subprocess, "run", return_value=done) as runner:
+                S.run([sys.executable, str(tool), "--help"], check=False)
+                runner.assert_called_once()
+            engine = self.home / "strata"
+            engine.write_bytes(b"local")
+            with mock.patch.object(S.subprocess, "run", return_value=done) as runner:
+                S.run([str(engine), "--export-tokenizer", "model", "out"], check=False)
+                runner.assert_called_once()
+            for cmd in (
+                [sys.executable, str(ROOT / "tools" / "mtp_fetch.py"), "fetch"],
+                [sys.executable, str(ROOT / "tools" / "gsq_mtp_patch.py")],
+                [sys.executable, "-m", "pip", "install", "x"],
+                ["cmake", "--build", "."],
+                [sys.executable, str(self.home / "evil.py")],
+            ):
+                with self.subTest(cmd=cmd), mock.patch.object(S.subprocess, "run", side_effect=AssertionError("ran")):
+                    with self.assertRaises(S.acquisition.AcquisitionRefused):
+                        S.run(cmd)
+            with S.acquisition.forbidden(), mock.patch.object(S.subprocess, "run", side_effect=AssertionError("ran")):
+                with self.assertRaises(S.acquisition.AcquisitionRefused):
+                    S.run([sys.executable, str(tool), "--help"], check=False)
+
     def test_the_folder_mac_repack_runs_its_tools_from_is_the_folder_the_app_allows(self):
         S = self.S
         folder = S.mac_tools_dir()

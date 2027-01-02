@@ -54,6 +54,8 @@ import json
 import math
 import contextlib
 import os
+# Consume the wrapper's opt-in before any import-time child can inherit it.
+_LOCAL_PREP = os.environ.pop("STRATA_LOCAL_PREP", "") == "1"
 import platform
 import re
 import shutil
@@ -1369,13 +1371,60 @@ def net_fail(e: "netpolicy.NetFailure", url: str, what=None):
     fail(e.headline(netpolicy.what_words(what)), e.next_step() + extra)
 
 
+def _local_engine_export(cmd) -> bool:
+    """Whether cmd is a local engine's tokenizer export, not an engine acquisition."""
+    if not isinstance(cmd, (list, tuple)):
+        return False
+    try:
+        argv = [str(c) for c in cmd]
+        if len(argv) < 2 or argv[1] != "--export-tokenizer":
+            return False
+        engine = Path(argv[0])
+        return engine.is_file() and engine.name.lower() in {
+            "strata", "strata.exe", "strata-nemochonk", "strata-nemochonk.exe",
+            "strata-hy4", "strata-hy4.exe", "strata-inkling", "strata-inkling.exe",
+            "strata-ling32", "strata-ling32.exe", "strata-glimmer", "strata-glimmer.exe",
+        }
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _local_preparation_command(cmd) -> bool:
+    """Whether setup_local.sh may run this exact local preparation command."""
+    if not _LOCAL_PREP:
+        return False
+    if _local_engine_export(cmd):
+        return True
+    if not isinstance(cmd, (list, tuple)):
+        return False
+    try:
+        argv = [str(c) for c in cmd]
+        if len(argv) < 2 or argv[1] == "-m" or Path(argv[0]).resolve() != Path(sys.executable).resolve():
+            return False
+        tool = Path(argv[1]).resolve()
+        rels = {
+            "tools/iq_pack.py", "tools/strata_tokenizer.py", "tools/strata_pack.py",
+            "tools/pack_index.py", "tools/nvfp4_local_pack.py", "tools/mtp_pack.py", "tools/mtp_rt.py",
+            qwen4_family.GGUF_SPLIT_TOOL, qwen4_family.GGUF_MTP_FILE_TOOL, qwen4_family.GGUF_MTP_TOOL,
+            *qwen4_family.METAL_TOOLS.values(), *qwen4_family.MAIN_TOOLS.values(),
+        }
+        paths = {(ROOT / rel).resolve() for rel in rels}
+        metal = engine_src() / "metal" / "tools"
+        paths.update((metal / name).resolve() for name in ("stream_experts.py", "metal_repack.py"))
+        return tool in paths
+    except (OSError, TypeError, ValueError):
+        return False
+
+
 def run(cmd, cwd=None, env=None, check=True, quiet=False):
     """An install, build or preparation step (pip, cmake, a package manager, tools/*.py): never part of a start."""
-    acquisition.require("an install or build step (" + Path(str(cmd[0])).name + ")")
+    local = _local_preparation_command(cmd)
+    acquisition.require("an install or build step (" + Path(str(cmd[0])).name + ")", allow_local=local)
     if CONTROL:                                        # the app: only this Python running a bundled tool (or strata-hy4/strata-inkling/strata-ling32/strata-glimmer --export-tokenizer)
         argv = [str(c) for c in cmd]
         hy4_tok = len(argv) >= 2 and Path(argv[0]).name.lower() in ("strata-hy4", "strata-hy4.exe", "strata-inkling", "strata-inkling.exe", "strata-ling32", "strata-ling32.exe", "strata-glimmer", "strata-glimmer.exe") and argv[1] == "--export-tokenizer"
-        if not hy4_tok and (len(argv) < 2 or os.path.normcase(argv[0]) != os.path.normcase(sys.executable) or argv[1] == "-m" or
+        local_tok = local and _local_engine_export(cmd)
+        if not hy4_tok and not local_tok and (len(argv) < 2 or os.path.normcase(argv[0]) != os.path.normcase(sys.executable) or argv[1] == "-m" or
                 Path(argv[1]).resolve().parent not in ((ROOT / "tools").resolve(), (engine_src() / "metal" / "tools").resolve())):
             raise acquisition.AcquisitionRefused("the desktop app's installer only runs its bundled preparation tools; "
                                                  + " ".join(argv[:2]))
