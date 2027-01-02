@@ -111,6 +111,19 @@ int main() {
         expect(res_24 == (size_t)(1.15 * (double)GiB) + 1280 * MiB, "#12873 >16 GB card keeps full kv_headroom + 1280 MiB (#11895)");
     }
 
+    // 8. The surplus-VRAM partial R4 cache is disabled on full sm_75 so TC75 sees raw IQ.
+    // POOL mode is the 24 GB TITAN RTX path and must retain its existing offload/residency behavior.
+    expect(ncx::block_partial_r4_repack(75, true, true, false),
+           "sm_75 full default blocks partial R4 so TC75 sees raw IQ");
+    expect(!ncx::block_partial_r4_repack(75, false, true, false),
+           "24 GB TITAN RTX POOL/offload policy is unchanged");
+    expect(!ncx::block_partial_r4_repack(75, true, false, false),
+           "TC75=0 leaves the existing R4 policy unchanged");
+    expect(!ncx::block_partial_r4_repack(75, true, true, true),
+           "explicit NCX_R4_EXPERTS=1 remains an opt-in override");
+    expect(!ncx::block_partial_r4_repack(86, true, true, false),
+           "other architectures keep the existing R4 policy");
+
     std::printf("ncx_ram_policy_test: %s (%d failures)\n", fail ? "FAIL" : "PASS", fail);
     return fail ? 1 : 0;
 }
